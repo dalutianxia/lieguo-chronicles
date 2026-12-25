@@ -455,11 +455,7 @@ export default function Home() {
           <h2>军事国防档案</h2>
           <Empty text="军事模块已纳入导航。当前数据库基础版尚未启用军种、兵力与基地字段；正式启用前需要增加对应档案表。" />
         </div>}
-
-        {page === "diplomacy" && <div className="panel">
-          <h2>外交中心</h2>
-          <Empty text="外交模块已纳入导航。正式启用后将支持双边关系、条约、联盟与外交事件独立记录。" />
-        </div>}
+        {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "history" && <div className="columns">
           <div className="panel">
