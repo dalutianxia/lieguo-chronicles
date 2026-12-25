@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Pencil, Trash2, Save, X, Menu } from "lucide-react";
+import ChatWidget from "./ChatWidget";
 
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
@@ -492,7 +493,7 @@ export default function Home() {
         </div>}
       </main>
     </div>
-
+<ChatWidget isAdmin={isAdmin} />
     {showLogin && <div className="modalback">
       <form className="modal" onSubmit={login}>
         <div className="panelhead">
