@@ -71,7 +71,7 @@ export default function Home(){
   setSaving(false);if(res.error){setNotice("保存失败："+res.error.message);return;}setNotice("国家资料已保存");setForm(blank);setEditing(null);setSelected(null);await load();
  }
  async function deleteCountry(id:string){if(!isAdmin||!confirm("确定删除这个国家及其关联资料吗？"))return;const r=await supabase.from("countries").delete().eq("id",id);if(r.error)setNotice(r.error.message);else{setNotice("国家已删除");await load();}}
- async function login(e:any){e.preventDefault();const r=await supabase.auth.signInWithPassword({email,password});if(r.error)setNotice("登录失败："+r.error.message);else{setShowLogin(false);setPassword("");await load();}}
+ async function login(e:any){e.preventDefault();try{const r=await supabase.auth.signInWithPassword({email,password});if(r.error){alert("登录失败："+r.error.message);setNotice("登录失败："+r.error.message);}else{setShowLogin(false);setPassword("");await load();}}catch(err:any){alert("登录异常："+(err?.message||String(err)));}}
  async function logout(){await supabase.auth.signOut();await load();}
  async function uploadAsset(file:File,bucket:string){const ext=file.name.split(".").pop()||"bin";const path=`${crypto.randomUUID()}.${ext}`;const r=await supabase.storage.from(bucket).upload(path,file,{upsert:true});if(r.error)throw r.error;const {data}=supabase.storage.from(bucket).getPublicUrl(path);return data.publicUrl;}
  async function uploadMap(file:File){try{const url=await uploadAsset(file,"world-assets");const r=await supabase.from("world_settings").upsert({key:"main_map",value:{url}},{onConflict:"key"});if(r.error)throw r.error;setMapImage(url);setNotice("地图底图已上传");}catch(e:any){setNotice("地图上传失败："+e.message)}}
