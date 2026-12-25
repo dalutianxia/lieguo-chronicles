@@ -1,0 +1,246 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { Handshake, Plus, Trash2, Save, X, Search } from "lucide-react";
+
+type CountryLite = { id: string; name: string; flag_url?: string | null; government?: string | null };
+type Relation = {
+  id: string;
+  country_a_id: string;
+  country_b_id: string;
+  relation_type: string;
+  trade_status: string;
+  military_status: string;
+  description: string | null;
+  created_at?: string;
+};
+
+const relTypes = ["中立", "友好", "盟友", "紧张", "敌对", "贸易伙伴", "附庸国", "宗主国", "交战"];
+const tradeTypes = ["无贸易协定", "贸易伙伴", "优惠贸易", "贸易摩擦", "贸易封锁", "制裁"];
+const militaryTypes = ["和平", "军事同盟", "共同防御", "边境对峙", "联合演习", "军事冲突"];
+
+export default function DiplomacyPanel({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
+  const [relations, setRelations] = useState<Relation[]>([]);
+  const [query, setQuery] = useState("");
+  const [filterType, setFilterType] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState({
+    country_a_id: "",
+    country_b_id: "",
+    relation_type: "中立",
+    trade_status: "无贸易协定",
+    military_status: "和平",
+    description: ""
+  });
+  const [notice, setNotice] = useState("");
+
+  const nameOf = (id: string) => countries.find(c => c.id === id)?.name || "未知国家";
+
+  async function loadRelations() {
+    const { data, error } = await supabase.from("diplomatic_relations").select("*").order("updated_at", { ascending: false });
+    if (!error && data) setRelations(data as Relation[]);
+  }
+
+  useEffect(() => {
+    loadRelations();
+  }, []);
+
+  const stats = useMemo(() => {
+    return {
+      total: relations.length,
+      allies: relations.filter(r => ["盟友", "友好"].includes(r.relation_type) || r.military_status === "军事同盟").length,
+      hostile: relations.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || r.military_status === "军事冲突").length,
+      trade: relations.filter(r => r.trade_status !== "无贸易协定").length
+    };
+  }, [relations]);
+
+  const filtered = useMemo(() => {
+    return relations.filter(r => {
+      const a = nameOf(r.country_a_id);
+      const b = nameOf(r.country_b_id);
+      const hitQuery = !query || (a + " " + b + " " + (r.description || "")).toLowerCase().includes(query.toLowerCase());
+      const hitType = !filterType || r.relation_type === filterType;
+      return hitQuery && hitType;
+    });
+  }, [relations, query, filterType, countries]);
+
+  function openNew() {
+    setEditingId(null);
+    setNotice("");
+    setForm({
+      country_a_id: countries[0]?.id || "",
+      country_b_id: countries[1]?.id || "",
+      relation_type: "中立",
+      trade_status: "无贸易协定",
+      military_status: "和平",
+      description: ""
+    });
+    setShowForm(true);
+  }
+
+  function openEdit(r: Relation) {
+    setEditingId(r.id);
+    setNotice("");
+    setForm({
+      country_a_id: r.country_a_id,
+      country_b_id: r.country_b_id,
+      relation_type: r.relation_type,
+      trade_status: r.trade_status,
+      military_status: r.military_status,
+      description: r.description || ""
+    });
+    setShowForm(true);
+  }
+
+  async function saveRelation(e: any) {
+    e.preventDefault();
+    if (!form.country_a_id || !form.country_b_id) return alert("请选择两个国家");
+    if (form.country_a_id === form.country_b_id) return alert("不能选择同一个国家");
+
+    const payload = {
+      ...form,
+      description: form.description || "",
+      updated_at: new Date().toISOString()
+    };
+
+    let error;
+    if (editingId) {
+      ({ error } = await supabase.from("diplomatic_relations").update(payload).eq("id", editingId));
+    } else {
+      ({ error } = await supabase.from("diplomatic_relations").upsert(payload, { onConflict: "country_a_id,country_b_id" }));
+    }
+
+    if (error) {
+      alert("保存失败：" + error.message);
+      return;
+    }
+    setShowForm(false);
+    setEditingId(null);
+    await loadRelations();
+    await onReload();
+  }
+
+  async function deleteRelation(id: string) {
+    if (!confirm("确定删除这条外交关系吗？")) return;
+    const { error } = await supabase.from("diplomatic_relations").delete().eq("id", id);
+    if (error) alert("删除失败：" + error.message);
+    else await loadRelations();
+  }
+
+  return (
+    <div>
+      <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
+        <div className="stat"><div className="stathead"><span>外交关系总数</span><Handshake size={15} /></div><strong>{stats.total}</strong><small>已记录双边关系</small></div>
+        <div className="stat"><div className="stathead"><span>盟友 / 友好</span></div><strong>{stats.allies}</strong><small>政治或军事友好</small></div>
+        <div className="stat"><div className="stathead"><span>敌对 / 冲突</span></div><strong>{stats.hostile}</strong><small>紧张、敌对或交战</small></div>
+        <div className="stat"><div className="stathead"><span>有贸易关系</span></div><strong>{stats.trade}</strong><small>非“无贸易协定”</small></div>
+      </div>
+
+      <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panelhead">
+          <h2>外交关系总览</h2>
+          {isAdmin && <button className="gold" onClick={openNew}><Plus size={15} />新增外交关系</button>}
+        </div>
+
+        <div className="toolbar" style={{ marginTop: 0 }}>
+          <div className="search"><Search size={15} /><input placeholder="搜索国家或描述" value={query} onChange={e => setQuery(e.target.value)} /></div>
+          <select value={filterType} onChange={e => setFilterType(e.target.value)}>
+            <option value="">全部关系类型</option>
+            {relTypes.map(t => <option key={t} value={t}>{t}</option>)}
+          </select>
+        </div>
+
+        <div className="tablewrap" style={{ marginTop: 14 }}>
+          <table>
+            <thead>
+              <tr>
+                <th>国家 A</th>
+                <th>关系</th>
+                <th>国家 B</th>
+                <th>贸易状态</th>
+                <th>军事状态</th>
+                <th>说明</th>
+                {isAdmin && <th>操作</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(r => (
+                <tr key={r.id}>
+                  <td><b>{nameOf(r.country_a_id)}</b></td>
+                  <td><span className="rel-badge">{r.relation_type}</span></td>
+                  <td><b>{nameOf(r.country_b_id)}</b></td>
+                  <td>{r.trade_status}</td>
+                  <td>{r.military_status}</td>
+                  <td style={{ maxWidth: 260, whiteSpace: "normal" }}>{r.description || "—"}</td>
+                  {isAdmin && (
+                    <td>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openEdit(r)}><Save size={13} /></button>
+                        <button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteRelation(r.id)}><Trash2 size={13} /></button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        {!filtered.length && <div className="empty"><Handshake size={26} /><span>暂无外交关系记录</span></div>}
+      </div>
+
+      {showForm && (
+        <div className="modalback">
+          <form className="modal" style={{ width: "min(560px,100%)" }} onSubmit={saveRelation}>
+            <div className="panelhead">
+              <h2>{editingId ? "编辑外交关系" : "新增外交关系"}</h2>
+              <button type="button" className="textbtn" onClick={() => setShowForm(false)}><X size={16} /></button>
+            </div>
+
+            <div className="formgrid">
+              <label className="field">国家 A
+                <select value={form.country_a_id} onChange={e => setForm({ ...form, country_a_id: e.target.value })}>
+                  <option value="">请选择</option>
+                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">国家 B
+                <select value={form.country_b_id} onChange={e => setForm({ ...form, country_b_id: e.target.value })}>
+                  <option value="">请选择</option>
+                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">政治/总体关系
+                <select value={form.relation_type} onChange={e => setForm({ ...form, relation_type: e.target.value })}>
+                  {relTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </label>
+              <label className="field">贸易状态
+                <select value={form.trade_status} onChange={e => setForm({ ...form, trade_status: e.target.value })}>
+                  {tradeTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </label>
+              <label className="field">军事状态
+                <select value={form.military_status} onChange={e => setForm({ ...form, military_status: e.target.value })}>
+                  {militaryTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                </select>
+              </label>
+            </div>
+
+            <label className="field">说明 / 条约内容
+              <textarea rows={3} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="例如：签署互不侵犯条约，开放边境贸易。" />
+            </label>
+
+            {notice && <div className="notice">{notice}</div>}
+
+            <div className="actions">
+              <button className="gold" type="submit"><Save size={14} />保存外交关系</button>
+              <button type="button" className="secondary" onClick={() => setShowForm(false)}>取消</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
