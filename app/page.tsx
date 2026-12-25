@@ -5,6 +5,7 @@ import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollTex
 import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
+import MilitaryPanel from "./MilitaryPanel";
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
   population: number; area: number; gdp: number; treasury: number; income: number; expense: number;
@@ -451,10 +452,7 @@ export default function Home() {
           <p className="hint">人口增长率、城市化率、教育水平等扩展字段可在后续数据库迁移中加入。</p>
         </div>}
 
-        {page === "military" && <div className="panel">
-          <h2>军事国防档案</h2>
-          <Empty text="军事模块已纳入导航。当前数据库基础版尚未启用军种、兵力与基地字段；正式启用前需要增加对应档案表。" />
-        </div>}
+                {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
         {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "history" && <div className="columns">
