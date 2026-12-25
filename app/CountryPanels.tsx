@@ -1,0 +1,251 @@
+"use client";
+import { useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { Flag, Lock, X, Save, Plus, Trash2, Award } from "lucide-react";
+
+export default function CountryPanels({ countries, isAdmin, onReload }: { countries: any[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
+  const [selected, setSelected] = useState<any | null>(null);
+  const [passcode, setPasscode] = useState("");
+  const [unlocked, setUnlocked] = useState<any | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [newPass, setNewPass] = useState("");
+  const [internalForm, setInternalForm] = useState({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
+  const [policyForm, setPolicyForm] = useState({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
+
+  const ranked = useMemo(() => {
+    const arr = [...countries];
+    arr.sort((a, b) => Number(b.power_score || 0) - Number(a.power_score || 0) || Number(b.gdp || 0) - Number(a.gdp || 0));
+    return arr.map((c, i) => ({ ...c, rank: i + 1 }));
+  }, [countries]);
+
+  async function tryEnter(country: any, code: string) {
+    setLoading(true);
+    setError("");
+    const { data, error } = await supabase.rpc("get_country_internal", { p_country_id: country.id, p_passcode: code });
+    setLoading(false);
+    if (error) {
+      const msg = String(error.message || "");
+      setError(msg.includes("invalid") || msg.includes("passcode") ? "通行码错误或该国尚未设置通行码" : msg);
+      return;
+    }
+    setSelected(null);
+    setUnlocked(data);
+    setPasscode("");
+    if (data?.internal) {
+      setInternalForm({
+        government_details: data.internal.government_details || "",
+        economy_details: data.internal.economy_details || "",
+        population_details: data.internal.population_details || "",
+        internal_notes: data.internal.internal_notes || ""
+      });
+    } else {
+      setInternalForm({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
+    }
+  }
+
+  async function openPanel(country: any) {
+    setError("");
+    setPasscode("");
+    if (isAdmin) await tryEnter(country, "");
+    else setSelected(country);
+  }
+
+  async function refreshUnlocked(countryId: string) {
+    const { data } = await supabase.rpc("get_country_internal", { p_country_id: countryId, p_passcode: "" });
+    if (data) {
+      setUnlocked(data);
+      if (data.internal) {
+        setInternalForm({
+          government_details: data.internal.government_details || "",
+          economy_details: data.internal.economy_details || "",
+          population_details: data.internal.population_details || "",
+          internal_notes: data.internal.internal_notes || ""
+        });
+      }
+    }
+    await onReload();
+  }
+
+  async function savePassport() {
+    if (!unlocked?.country?.id) return;
+    const code = newPass.trim();
+    if (code.length < 4) return alert("通行码至少 4 位");
+    const { error } = await supabase.rpc("admin_set_country_passport", { p_country_id: unlocked.country.id, p_passcode: code });
+    if (error) alert("设置失败：" + error.message);
+    else { alert("通行码已设置/重置成功"); setNewPass(""); }
+  }
+
+  async function saveInternal() {
+    if (!unlocked?.country?.id) return;
+    const { error } = await supabase.from("country_internal_data").upsert({
+      country_id: unlocked.country.id,
+      ...internalForm,
+      updated_at: new Date().toISOString()
+    });
+    if (error) alert("保存失败：" + error.message);
+    else { alert("内部资料已保存"); await refreshUnlocked(unlocked.country.id); }
+  }
+
+  async function addPolicy(e: any) {
+    e.preventDefault();
+    if (!unlocked?.country?.id || !policyForm.title.trim()) return;
+    const { error } = await supabase.from("country_policies").insert({
+      country_id: unlocked.country.id,
+      title: policyForm.title.trim(),
+      category: policyForm.category || "综合政策",
+      status: policyForm.status || "进行中",
+      progress: Math.max(0, Math.min(100, Number(policyForm.progress || 0))),
+      description: policyForm.description || ""
+    });
+    if (error) alert("添加失败：" + error.message);
+    else {
+      setPolicyForm({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
+      await refreshUnlocked(unlocked.country.id);
+    }
+  }
+
+  async function deletePolicy(id: string) {
+    if (!unlocked?.country?.id || !confirm("确定删除这项政策吗？")) return;
+    const { error } = await supabase.from("country_policies").delete().eq("id", id);
+    if (error) alert("删除失败：" + error.message);
+    else await refreshUnlocked(unlocked.country.id);
+  }
+
+  return (
+    <>
+      <div className="country-cards">
+        {ranked.map((c) => (
+          <div className="country-card" key={c.id}>
+            <div className="cc-left">
+              {c.flag_url ? <img src={c.flag_url} alt={c.name} /> : <div className="cc-flag-empty"><Flag size={22} /></div>}
+            </div>
+            <div className="cc-right">
+              <div className="cc-top">
+                <b>{c.name}</b>
+                <span className="cc-rank"><Award size={13} /> 第 {c.rank} 名</span>
+              </div>
+              <div className="cc-sub">{c.government || "政体未设"} · 首都 {c.capital || "—"}</div>
+              <div className="cc-data">
+                <span>实力分 <b>{Number(c.power_score || 0).toLocaleString("zh-CN")}</b></span>
+                <span>人口 <b>{Number(c.population || 0).toLocaleString("zh-CN")}</b></span>
+                <span>GDP <b>{Number(c.gdp || 0).toLocaleString("zh-CN")}</b></span>
+              </div>
+              <button className="gold" style={{ marginTop: 10 }} onClick={() => openPanel(c)}>
+                <Lock size={14} /> {isAdmin ? "进入国家面板（管理员免密）" : "进入国家面板"}
+              </button>
+            </div>
+          </div>
+        ))}
+        {!ranked.length && <div className="panel"><div className="empty"><Flag size={25} /><span>还没有国家档案</span></div></div>}
+      </div>
+
+      {selected && (
+        <div className="modalback">
+          <div className="modal">
+            <div className="panelhead">
+              <h2>进入 {selected.name} 内部面板</h2>
+              <button className="textbtn" onClick={() => setSelected(null)}><X size={16} /></button>
+            </div>
+            <p className="hint">请输入该国专属通行码。未获授权无法查看内部资料。</p>
+            <label className="field">国家通行码
+              <input type="password" value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="请输入通行码" />
+            </label>
+            {error && <div className="notice" style={{ background: "#3a1f26", color: "#f0a6ae", borderColor: "#6b3340" }}>{error}</div>}
+            <div className="actions">
+              <button className="gold" disabled={loading} onClick={() => tryEnter(selected, passcode)}>
+                <Lock size={14} /> {loading ? "验证中…" : "验证并进入"}
+              </button>
+              <button className="secondary" onClick={() => setSelected(null)}>取消</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {unlocked && (
+        <div className="modalback">
+          <div className="modal" style={{ width: "min(780px, 100%)", maxHeight: "90vh", overflow: "auto" }}>
+            <div className="panelhead">
+              <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {unlocked.country?.flag_url && <img src={unlocked.country.flag_url} style={{ width: 32, height: 22, objectFit: "cover", border: "1px solid var(--line)" }} />}
+                {unlocked.country?.name} · 国家内部面板
+              </h2>
+              <button className="textbtn" onClick={() => setUnlocked(null)}><X size={16} /></button>
+            </div>
+
+            <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
+              <div className="stat"><div className="stathead"><span>领导人</span></div><strong style={{ fontSize: 16 }}>{unlocked.country?.leader || "未设"}</strong></div>
+              <div className="stat"><div className="stathead"><span>政府制度</span></div><strong style={{ fontSize: 16 }}>{unlocked.country?.government || "未设"}</strong></div>
+              <div className="stat"><div className="stathead"><span>人口</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.population || 0).toLocaleString("zh-CN")}</strong></div>
+              <div className="stat"><div className="stathead"><span>GDP</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}</strong></div>
+              <div className="stat"><div className="stathead"><span>国库</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}</strong></div>
+              <div className="stat"><div className="stathead"><span>财政收入 / 支出</span></div><strong style={{ fontSize: 14 }}>{Number(unlocked.country?.income || 0).toLocaleString("zh-CN")} / {Number(unlocked.country?.expense || 0).toLocaleString("zh-CN")}</strong></div>
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>内部资料</h2>
+              {!isAdmin && (
+                <>
+                  {unlocked.internal?.government_details && <p><b>政府详情：</b>{unlocked.internal.government_details}</p>}
+                  {unlocked.internal?.economy_details && <p><b>经济详情：</b>{unlocked.internal.economy_details}</p>}
+                  {unlocked.internal?.population_details && <p><b>人口详情：</b>{unlocked.internal.population_details}</p>}
+                  {unlocked.internal?.internal_notes && <p><b>内部备注：</b>{unlocked.internal.internal_notes}</p>}
+                  {!unlocked.internal && <p className="hint">管理员尚未填写内部扩展资料。</p>}
+                </>
+              )}
+              {isAdmin && (
+                <>
+                  <label className="field">政府详情<textarea rows={2} value={internalForm.government_details} onChange={e => setInternalForm({ ...internalForm, government_details: e.target.value })} /></label>
+                  <label className="field">经济详情<textarea rows={2} value={internalForm.economy_details} onChange={e => setInternalForm({ ...internalForm, economy_details: e.target.value })} /></label>
+                  <label className="field">人口详情<textarea rows={2} value={internalForm.population_details} onChange={e => setInternalForm({ ...internalForm, population_details: e.target.value })} /></label>
+                  <label className="field">内部备注<textarea rows={2} value={internalForm.internal_notes} onChange={e => setInternalForm({ ...internalForm, internal_notes: e.target.value })} /></label>
+                  <div className="actions"><button className="gold" onClick={saveInternal}><Save size={14} />保存内部资料</button></div>
+                </>
+              )}
+            </div>
+
+            {isAdmin && (
+              <div className="panel" style={{ marginTop: 14 }}>
+                <h2>设置/重置国家通行码</h2>
+                <p className="hint">访客输入这个通行码后，才能看到该国内部资料。</p>
+                <div className="actions">
+                  <input type="text" value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="输入新通行码（至少4位）" style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "8px", color: "var(--text)" }} />
+                  <button className="gold" onClick={savePassport}><Lock size={14} />保存通行码</button>
+                </div>
+              </div>
+            )}
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>政策列表与进度</h2>
+              {unlocked.policies?.map((p: any) => (
+                <div className="listrow" key={p.id} style={{ alignItems: "flex-start", gap: 10 }}>
+                  <div style={{ flex: 1 }}>
+                    <b>{p.title}</b> <span className="hint">[{p.category} · {p.status}]</span>
+                    <div style={{ height: 7, background: "#0b1524", borderRadius: 4, margin: "6px 0", overflow: "hidden" }}>
+                      <div style={{ width: `${Math.max(0, Math.min(100, Number(p.progress || 0)))}%`, height: "100%", background: "var(--gold)" }} />
+                    </div>
+                    <div className="hint">进度 {p.progress || 0}% {p.description ? "· " + p.description : ""}</div>
+                  </div>
+                  {isAdmin && <button className="danger" style={{ padding: "4px 8px" }} onClick={() => deletePolicy(p.id)}><Trash2 size={13} /></button>}
+                </div>
+              ))}
+              {!unlocked.policies?.length && <div className="hint">暂无政策。</div>}
+              {isAdmin && (
+                <form onSubmit={addPolicy} style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+                  <div className="formgrid">
+                    <label className="field">政策名称<input required value={policyForm.title} onChange={e => setPolicyForm({ ...policyForm, title: e.target.value })} /></label>
+                    <label className="field">类别<input value={policyForm.category} onChange={e => setPolicyForm({ ...policyForm, category: e.target.value })} /></label>
+                    <label className="field">状态<input value={policyForm.status} onChange={e => setPolicyForm({ ...policyForm, status: e.target.value })} /></label>
+                    <label className="field">进度 %<input type="number" min={0} max={100} value={policyForm.progress} onChange={e => setPolicyForm({ ...policyForm, progress: Number(e.target.value) })} /></label>
+                  </div>
+                  <label className="field">说明<input value={policyForm.description} onChange={e => setPolicyForm({ ...policyForm, description: e.target.value })} /></label>
+                  <button className="gold" style={{ marginTop: 8 }}><Plus size={14} />添加政策</button>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
