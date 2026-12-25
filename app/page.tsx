@@ -78,7 +78,18 @@ export default function Home(){
  async function uploadFlag(file:File){try{const url=await uploadAsset(file,"world-assets");setForm((f:any)=>({...f,flag_url:url}));}catch(e:any){setNotice("国旗上传失败："+e.message)}}
  async function addEvent(e:any){e.preventDefault();if(!isAdmin)return;const r=await supabase.from("history_events").insert(eventForm);if(r.error)setNotice(r.error.message);else{setEventForm({event_date:"",title:"",body:"",country_id:""});await load();setNotice("历史事件已记录");}}
  async function saveTerritory(){if(!isAdmin||draft.length<3||!mapCountry){setNotice("请选择国家并至少绘制三个顶点");return;}const r=await supabase.from("territories").insert({country_id:mapCountry,points:draft});if(r.error)setNotice(r.error.message);else{setDraft([]);setDrawMode(false);await load();setNotice("国家区域已保存");}}
- async function exportBackup(){const backup={countries,events,territories,exported_at:new Date().toISOString()};const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(backup,null,2)],{type:"application/json"}));a.download="lieguo-backup.json";a.click();URL.revokeObjectURL(a.href);}
+async function exportBackup(){
+ const backup={countries,events,territories,exported_at:new Date().toISOString()};
+ const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+ a.href=url;
+ a.download="lieguo-backup.json";
+ document.body.appendChild(a);
+ a.click();
+ setTimeout(()=>{a.remove();URL.revokeObjectURL(url);},1500);
+ setNotice("备份已开始下载；若手机没提示，请到“文件→下载”查看");
+}
  const title=nav.find(x=>x[0]===page)?.[1]||"世界总览";
  return <div className="shell">
   <header className="top"><button className="iconbtn mobile" onClick={()=>setMobileNav(!mobileNav)}><Menu/></button><div className="brand"><div className="seal">列</div><div><b>列国纪事</b><small>THE CHRONICLES OF NATIONS</small></div></div><div className="topright"><span className="status">{notice}</span>{isAdmin?<><span className="role admin">管理员</span><button className="ghost" onClick={logout}>退出</button></>:<><span className="role">访客</span><button className="gold" onClick={()=>setShowLogin(true)}>管理员登录</button></>}</div></header>
