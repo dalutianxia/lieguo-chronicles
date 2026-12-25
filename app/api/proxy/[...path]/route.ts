@@ -1,4 +1,7 @@
 import { NextRequest } from "next/server";
+import dns from "node:dns";
+
+dns.setDefaultResultOrder("ipv4first");
 
 const TARGET = "https://ldrnxrivhnsuakrerrqpg.supabase.co";
 
@@ -36,7 +39,11 @@ async function proxy(
     });
   } catch (e: any) {
     return Response.json(
-      { error: String(e?.message || e) },
+      {
+        error: String(e?.message || e),
+        cause: String(e?.cause?.message || e?.cause || ""),
+        code: String(e?.cause?.code || e?.code || ""),
+      },
       { status: 502 }
     );
   }
