@@ -1,3 +1,14 @@
 import type { NextConfig } from "next";
-const nextConfig: NextConfig = { images: { unoptimized: true } };
+
+const nextConfig: NextConfig = {
+  async rewrites() {
+    return [
+      {
+        source: "/api/proxy/:path*",
+        destination: "https://ldrnxrivhnsuakrerrqpg.supabase.co/:path*",
+      },
+    ];
+  },
+};
+
 export default nextConfig;
