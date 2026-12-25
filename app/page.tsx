@@ -1,20 +1,22 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Pencil, Trash2, Save, X, Menu } from "lucide-react";
+import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Pencil, Trash2, Save, X, Menu, Building2 } from "lucide-react";
 import ChatWidget from "./ChatWidget";
+import CountryPanels from "./CountryPanels";
 
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
   population: number; area: number; gdp: number; treasury: number; income: number; expense: number;
   language: string | null; flag_url: string | null; description: string | null; created_at?: string;
+  power_score: number;
 };
 type EventRow = { id: string; event_date: string | null; title: string; body: string | null; country_id: string | null; country_name?: string };
 type Territory = { id: string; country_id: string; points: [number, number][]; color?: string | null; countries?: { name?: string } | null };
 
-const blank = { name: "", capital: "", government: "", leader: "", population: 0, area: 0, gdp: 0, treasury: 0, income: 0, expense: 0, language: "", description: "", flag_url: "" };
+const blank = { name: "", capital: "", government: "", leader: "", population: 0, area: 0, gdp: 0, treasury: 0, income: 0, expense: 0, language: "", description: "", flag_url: "", power_score: 0 };
 const nav = [
-  ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["map", "世界地图", Map],
+  ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2], ["map", "世界地图", Map],
   ["economy", "财政经济", Coins], ["society", "人口社会", Users], ["military", "军事国防", Shield],
   ["diplomacy", "外交中心", Handshake], ["history", "历史档案", ScrollText], ["settings", "系统设置", Settings]
 ] as const;
@@ -101,7 +103,8 @@ export default function Home() {
     const payload = {
       ...form,
       population: Number(form.population || 0), area: Number(form.area || 0), gdp: Number(form.gdp || 0),
-      treasury: Number(form.treasury || 0), income: Number(form.income || 0), expense: Number(form.expense || 0)
+      treasury: Number(form.treasury || 0), income: Number(form.income || 0), expense: Number(form.expense || 0),
+      power_score: Number(form.power_score || 0)
     };
     delete payload.id; delete payload.created_at;
     const res = editing
@@ -309,6 +312,8 @@ export default function Home() {
           </div>
         </>}
 
+        {page === "panels" && <CountryPanels countries={countries} isAdmin={isAdmin} onReload={load} />}
+
         {page === "countries" && <div className="columns countrylayout">
           <div className="panel">
             <div className="panelhead">
@@ -338,7 +343,7 @@ export default function Home() {
                 <Field label="政体"><input value={form.government || ""} onChange={e => setForm({ ...form, government: e.target.value })} /></Field>
                 <Field label="国家元首"><input value={form.leader || ""} onChange={e => setForm({ ...form, leader: e.target.value })} /></Field>
                 <Field label="官方语言"><input value={form.language || ""} onChange={e => setForm({ ...form, language: e.target.value })} /></Field>
-                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"]].map(([k, l]) => (
+                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"]].map(([k, l]) => (
                   <Field label={l} key={k}><input type="number" value={form[k] ?? 0} onChange={e => setForm({ ...form, [k]: e.target.value })} /></Field>
                 ))}
               </div>
@@ -493,7 +498,9 @@ export default function Home() {
         </div>}
       </main>
     </div>
-<ChatWidget isAdmin={isAdmin} />
+
+    <ChatWidget isAdmin={isAdmin} />
+
     {showLogin && <div className="modalback">
       <form className="modal" onSubmit={login}>
         <div className="panelhead">
