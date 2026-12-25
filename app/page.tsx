@@ -4,7 +4,7 @@ import { supabase } from "@/lib/supabase";
 import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Pencil, Trash2, Save, X, Menu, Building2 } from "lucide-react";
 import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
-
+import DiplomacyPanel from "./DiplomacyPanel";
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
   population: number; area: number; gdp: number; treasury: number; income: number; expense: number;
