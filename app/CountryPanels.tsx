@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Flag, Lock, X, Save, Plus, Trash2, Award } from "lucide-react";
+import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake } from "lucide-react";
 
 export default function CountryPanels({ countries, isAdmin, onReload }: { countries: any[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [selected, setSelected] = useState<any | null>(null);
@@ -12,12 +12,34 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   const [newPass, setNewPass] = useState("");
   const [internalForm, setInternalForm] = useState({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
   const [policyForm, setPolicyForm] = useState({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
+  const [forces, setForces] = useState<any[]>([]);
+  const [relations, setRelations] = useState<any[]>([]);
+
+  async function loadSummary() {
+    const [f, r] = await Promise.all([
+      supabase.from("military_forces").select("country_id, personnel"),
+      supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status")
+    ]);
+    if (!f.error) setForces(f.data || []);
+    if (!r.error) setRelations(r.data || []);
+  }
+
+  useEffect(() => { loadSummary(); }, []);
 
   const ranked = useMemo(() => {
     const arr = [...countries];
     arr.sort((a, b) => Number(b.power_score || 0) - Number(a.power_score || 0) || Number(b.gdp || 0) - Number(a.gdp || 0));
     return arr.map((c, i) => ({ ...c, rank: i + 1 }));
   }, [countries]);
+
+  function summaryOf(countryId: string) {
+    const totalPersonnel = forces.filter(f => f.country_id === countryId).reduce((a, f) => a + Number(f.personnel || 0), 0);
+    const rels = relations.filter(r => r.country_a_id === countryId || r.country_b_id === countryId);
+    const allies = rels.filter(r => ["盟友", "友好"].includes(r.relation_type) || ["军事同盟", "共同防御"].includes(r.military_status)).length;
+    const hostile = rels.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || ["军事冲突", "边境对峙"].includes(r.military_status)).length;
+    const trade = rels.filter(r => r.trade_status && r.trade_status !== "无贸易协定").length;
+    return { totalPersonnel, allies, hostile, trade, relationsCount: rels.length };
+  }
 
   async function tryEnter(country: any, code: string) {
     setLoading(true);
@@ -42,6 +64,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
     } else {
       setInternalForm({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
     }
+    await loadSummary();
   }
 
   async function openPanel(country: any) {
@@ -64,6 +87,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
         });
       }
     }
+    await loadSummary();
     await onReload();
   }
 
@@ -112,31 +136,39 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
     else await refreshUnlocked(unlocked.country.id);
   }
 
+  const unlockedSummary = unlocked?.country?.id ? summaryOf(unlocked.country.id) : null;
+
   return (
     <>
       <div className="country-cards">
-        {ranked.map((c) => (
-          <div className="country-card" key={c.id}>
-            <div className="cc-left">
-              {c.flag_url ? <img src={c.flag_url} alt={c.name} /> : <div className="cc-flag-empty"><Flag size={22} /></div>}
-            </div>
-            <div className="cc-right">
-              <div className="cc-top">
-                <b>{c.name}</b>
-                <span className="cc-rank"><Award size={13} /> 第 {c.rank} 名</span>
+        {ranked.map((c) => {
+          const st = summaryOf(c.id);
+          return (
+            <div className="country-card" key={c.id}>
+              <div className="cc-left">
+                {c.flag_url ? <img src={c.flag_url} alt={c.name} /> : <div className="cc-flag-empty"><Flag size={22} /></div>}
               </div>
-              <div className="cc-sub">{c.government || "政体未设"} · 首都 {c.capital || "—"}</div>
-              <div className="cc-data">
-                <span>实力分 <b>{Number(c.power_score || 0).toLocaleString("zh-CN")}</b></span>
-                <span>人口 <b>{Number(c.population || 0).toLocaleString("zh-CN")}</b></span>
-                <span>GDP <b>{Number(c.gdp || 0).toLocaleString("zh-CN")}</b></span>
+              <div className="cc-right">
+                <div className="cc-top">
+                  <b>{c.name}</b>
+                  <span className="cc-rank"><Award size={13} /> 第 {c.rank} 名</span>
+                </div>
+                <div className="cc-sub">{c.government || "政体未设"} · 首都 {c.capital || "—"}</div>
+                <div className="cc-data">
+                  <span>实力分 <b>{Number(c.power_score || 0).toLocaleString("zh-CN")}</b></span>
+                  <span>人口 <b>{Number(c.population || 0).toLocaleString("zh-CN")}</b></span>
+                  <span>GDP <b>{Number(c.gdp || 0).toLocaleString("zh-CN")}</b></span>
+                  <span>兵力 <b>{st.totalPersonnel.toLocaleString("zh-CN")}</b></span>
+                  <span>盟友/友好 <b>{st.allies}</b></span>
+                  <span>贸易关系 <b>{st.trade}</b></span>
+                </div>
+                <button className="gold" style={{ marginTop: 10 }} onClick={() => openPanel(c)}>
+                  <Lock size={14} /> {isAdmin ? "进入国家面板（管理员免密）" : "进入国家面板"}
+                </button>
               </div>
-              <button className="gold" style={{ marginTop: 10 }} onClick={() => openPanel(c)}>
-                <Lock size={14} /> {isAdmin ? "进入国家面板（管理员免密）" : "进入国家面板"}
-              </button>
             </div>
-          </div>
-        ))}
+          );
+        })}
         {!ranked.length && <div className="panel"><div className="empty"><Flag size={25} /><span>还没有国家档案</span></div></div>}
       </div>
 
@@ -180,6 +212,16 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               <div className="stat"><div className="stathead"><span>GDP</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}</strong></div>
               <div className="stat"><div className="stathead"><span>国库</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}</strong></div>
               <div className="stat"><div className="stathead"><span>财政收入 / 支出</span></div><strong style={{ fontSize: 14 }}>{Number(unlocked.country?.income || 0).toLocaleString("zh-CN")} / {Number(unlocked.country?.expense || 0).toLocaleString("zh-CN")}</strong></div>
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>国防与外交摘要</h2>
+              <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
+                <div className="stat"><div className="stathead"><span>总兵力</span><Shield size={14} /></div><strong style={{ fontSize: 18 }}>{Number(unlockedSummary?.totalPersonnel || 0).toLocaleString("zh-CN")}</strong></div>
+                <div className="stat"><div className="stathead"><span>盟友 / 友好</span><Handshake size={14} /></div><strong style={{ fontSize: 18 }}>{unlockedSummary?.allies || 0}</strong></div>
+                <div className="stat"><div className="stathead"><span>敌对 / 冲突</span></div><strong style={{ fontSize: 18 }}>{unlockedSummary?.hostile || 0}</strong></div>
+                <div className="stat"><div className="stathead"><span>贸易关系</span></div><strong style={{ fontSize: 18 }}>{unlockedSummary?.trade || 0}</strong></div>
+              </div>
             </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
