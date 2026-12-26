@@ -31,3 +31,10 @@
 .cc-data{display:flex;flex-wrap:wrap;gap:10px;font-size:11px;color:var(--muted)}
 .cc-data b{color:var(--text);font-weight:600}
 .rel-badge{display:inline-block;padding:2px 8px;border-radius:12px;border:1px solid var(--line);font-size:11px;color:var(--gold2);background:#0c1625;white-space:nowrap}
+.panelhead{flex-wrap:wrap}
+.toolbar{flex-wrap:wrap}
+.tablewrap td,.tablewrap th{vertical-align:top}
+@media(max-width:900px){
+  .tablewrap table{min-width:640px}
+  .pagehead{flex-wrap:wrap;gap:10px}
+}
