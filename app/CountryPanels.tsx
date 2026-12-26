@@ -257,7 +257,20 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               </div>
             )}
 
-            <div className="panel" style={{ marginTop: 14 }}>
+                       <div className="panel" style={{ marginTop: 14 }}>
+              <h2>国家历史大事记</h2>
+              {unlocked.events?.map((e: any) => (
+                <div className="timeline" key={e.id}>
+                  <i />
+                  <div>
+                    <b>{e.title}</b>
+                    <small>{e.event_date || "日期未设"}</small>
+                    <p>{e.body}</p>
+                  </div>
+                </div>
+              ))}
+              {!unlocked.events?.length && <div className="hint">暂无相关历史事件。</div>}
+            </div> <div className="panel" style={{ marginTop: 14 }}>
               <h2>政策列表与进度</h2>
               {unlocked.policies?.map((p: any) => (
                 <div className="listrow" key={p.id} style={{ alignItems: "flex-start", gap: 10 }}>
