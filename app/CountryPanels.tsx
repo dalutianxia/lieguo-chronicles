@@ -256,6 +256,15 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                 </div>
               </div>
             )}
+                        <div className="panel" style={{ marginTop: 14 }}>
+              <h2>国家年度报告摘要</h2>
+              <p style={{ margin: "6px 0", lineHeight: 1.8 }}>
+                {unlocked.country?.name} 为 {unlocked.country?.government || "未定政体"} 国家，首都 {unlocked.country?.capital || "未设"}，领导人 {unlocked.country?.leader || "未设"}。
+                当前人口 {Number(unlocked.country?.population || 0).toLocaleString("zh-CN")}，GDP {Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}，国库余额 {Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}。
+                现有军队总兵力 {Number(unlockedSummary?.totalPersonnel || 0).toLocaleString("zh-CN")} 人；外交上盟友/友好 {unlockedSummary?.allies || 0} 个，敌对/冲突 {unlockedSummary?.hostile || 0} 个，贸易关系 {unlockedSummary?.trade || 0} 个。
+                当前正在推进的政策共 {unlocked.policies?.length || 0} 项。
+              </p>
+            </div>
 
                                   <div className="panel" style={{ marginTop: 14 }}>
               <h2>该国外交关系</h2>
