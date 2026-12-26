@@ -6,6 +6,7 @@ import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
 import MilitaryPanel from "./MilitaryPanel";
+
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
   population: number; area: number; gdp: number; treasury: number; income: number; expense: number;
@@ -49,6 +50,8 @@ export default function Home() {
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const [eventForm, setEventForm] = useState({ event_date: "", title: "", body: "", country_id: "" });
   const [mobileNav, setMobileNav] = useState(false);
+  const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0, forces: 0 });
+  const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0 });
 
   async function load() {
     const { data: auth } = await supabase.auth.getSession();
@@ -62,15 +65,46 @@ export default function Home() {
     } else {
       setIsAdmin(false);
     }
+
     const c = await supabase.from("countries").select("*").order("name");
     if (c.error) { setNotice("数据库尚未配置或连接失败：" + c.error.message); return; }
     setCountries(c.data || []);
+
     const e = await supabase.from("history_events").select("*, countries(name)").order("created_at", { ascending: false });
     if (!e.error) setEvents((e.data || []).map((x: any) => ({ ...x, country_name: x.countries?.name || "大陆整体" })));
+
     const m = await supabase.from("world_settings").select("*").eq("key", "main_map").maybeSingle();
     if (m.data?.value?.url) setMapImage(m.data.value.url);
+
     const t = await supabase.from("territories").select("*, countries(name)");
     if (!t.error) setTerritories(t.data || []);
+
+    const [mf, me, dr] = await Promise.all([
+      supabase.from("military_forces").select("personnel"),
+      supabase.from("military_equipment").select("quantity"),
+      supabase.from("diplomatic_relations").select("relation_type, military_status")
+    ]);
+    if (!mf.error && mf.data) {
+      setWorldDefense(prev => ({
+        ...prev,
+        personnel: mf.data.reduce((a: any, x: any) => a + Number(x.personnel || 0), 0),
+        forces: mf.data.length
+      }));
+    }
+    if (!me.error && me.data) {
+      setWorldDefense(prev => ({
+        ...prev,
+        equipment: me.data.reduce((a: any, x: any) => a + Number(x.quantity || 0), 0)
+      }));
+    }
+    if (!dr.error && dr.data) {
+      setWorldDiplomacy({
+        total: dr.data.length,
+        friendly: dr.data.filter((x: any) => ["盟友", "友好"].includes(x.relation_type) || ["军事同盟", "共同防御"].includes(x.military_status)).length,
+        hostile: dr.data.filter((x: any) => ["敌对", "紧张", "交战"].includes(x.relation_type) || ["军事冲突", "边境对峙"].includes(x.military_status)).length
+      });
+    }
+
     setNotice(user ? (admin ? "管理员工作区" : "访客浏览模式") : "访客浏览模式");
   }
 
@@ -189,15 +223,45 @@ export default function Home() {
   }
 
   async function exportBackup() {
-    const backup = { countries, events, territories, exported_at: new Date().toISOString() };
-    const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url; a.download = "lieguo-backup.json";
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
-    setNotice("备份已开始下载；若手机没提示，请到“文件→下载”查看");
+    try {
+      const [c, e, t, m, p, f, q, b, d, wp] = await Promise.all([
+        supabase.from("countries").select("*"),
+        supabase.from("history_events").select("*"),
+        supabase.from("territories").select("*"),
+        supabase.from("world_settings").select("*"),
+        supabase.from("country_policies").select("*"),
+        supabase.from("military_forces").select("*"),
+        supabase.from("military_equipment").select("*"),
+        supabase.from("military_budgets").select("*"),
+        supabase.from("diplomatic_relations").select("*"),
+        supabase.from("country_internal_data").select("*")
+      ]);
+
+      const backup = {
+        exported_at: new Date().toISOString(),
+        countries: c.data || [],
+        history_events: e.data || [],
+        territories: t.data || [],
+        world_settings: m.data || [],
+        country_policies: p.data || [],
+        military_forces: f.data || [],
+        military_equipment: q.data || [],
+        military_budgets: b.data || [],
+        diplomatic_relations: d.data || [],
+        country_internal_data: wp.data || []
+      };
+
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "lieguo-backup.json";
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 1500);
+      setNotice("全部业务数据备份已开始下载；若手机没提示，请到“文件→下载”查看");
+    } catch (err: any) {
+      alert("导出失败：" + (err?.message || String(err)));
+    }
   }
 
   function changeZoom(delta: number) {
@@ -292,6 +356,17 @@ export default function Home() {
             <Stat label="GDP 总和" value={money(totals.gdp)} note="以各国档案为准" icon={<Coins />} />
             <Stat label="历史事件" value={money(events.length)} note="已记录事件" icon={<ScrollText />} />
           </div>
+
+          <div className="panel" style={{ marginBottom: 16 }}>
+            <div className="panelhead"><h2>世界国防与外交概览</h2><button className="textbtn" onClick={() => setPage("military")}>国防档案 →</button></div>
+            <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", marginBottom: 0 }}>
+              <Stat label="军队总兵力" value={money(worldDefense.personnel)} note={`共 ${worldDefense.forces} 支军队记录`} icon={<Shield />} />
+              <Stat label="装备总数" value={money(worldDefense.equipment)} note="各国装备档案合计" icon={<Shield />} />
+              <Stat label="外交关系" value={money(worldDiplomacy.total)} note="已记录双边关系" icon={<Handshake />} />
+              <Stat label="盟友 / 友好" value={money(worldDiplomacy.friendly)} note={`敌对/冲突 ${worldDiplomacy.hostile}`} icon={<Handshake />} />
+            </div>
+          </div>
+
           <div className="columns">
             <div className="panel">
               <div className="panelhead"><h2>国家名录</h2><button className="textbtn" onClick={() => setPage("countries")}>查看全部 →</button></div>
@@ -452,7 +527,8 @@ export default function Home() {
           <p className="hint">人口增长率、城市化率、教育水平等扩展字段可在后续数据库迁移中加入。</p>
         </div>}
 
-                {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
+        {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
+
         {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "history" && <div className="columns">
@@ -485,7 +561,7 @@ export default function Home() {
           </div>
           <div className="panel">
             <h2>数据备份与部署</h2>
-            <p className="hint">导出国家与历史记录备份。地图区域和地图资源也保存在数据库/储存空间中。</p>
+            <p className="hint">导出国家、历史、地图、外交、军事、政策、内部资料等全部业务数据。</p>
             <button className="secondary" onClick={exportBackup}><Download size={15} />导出 JSON 备份</button>
             <div className="notice">正式部署前请完成 SQL 初始化、Supabase 项目配置、管理员角色设置和 Storage bucket 创建。不要把 service_role 密钥放进浏览器。</div>
           </div>
