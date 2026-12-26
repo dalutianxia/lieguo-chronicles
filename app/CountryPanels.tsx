@@ -153,6 +153,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                   <span className="cc-rank"><Award size={13} /> 第 {c.rank} 名</span>
                 </div>
                 <div className="cc-sub">{c.government || "政体未设"} · 首都 {c.capital || "—"}</div>
+                {c.description && <div className="cc-desc">{c.description.slice(0, 60)}</div>}
                 <div className="cc-data">
                   <span>实力分 <b>{Number(c.power_score || 0).toLocaleString("zh-CN")}</b></span>
                   <span>人口 <b>{Number(c.population || 0).toLocaleString("zh-CN")}</b></span>
