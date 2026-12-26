@@ -353,7 +353,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                     <label className="field">政策名称<input required value={policyForm.title} onChange={e => setPolicyForm({ ...policyForm, title: e.target.value })} /></label>
                     <label className="field">类别<input value={policyForm.category} onChange={e => setPolicyForm({ ...policyForm, category: e.target.value })} /></label>
                     <label className="field">状态<input value={policyForm.status} onChange={e => setPolicyForm({ ...policyForm, status: e.target.value })} /></label>
-                    <label className="field">进度 %<input type="number" min={0} max={100} value={policyForm.progress} onChange={e => setPolicyForm({ ...policyForm, progress: Number(e.target.value) })} /></label>
+                    <label className="field">进度 %<input type="number" min={0} max={100} value={policyForm.progress} onChange={e => setPolicyForm({ ...policyForm, progress: e.target.value as any })} /></label>
                   </div>
                   <label className="field">说明<input value={policyForm.description} onChange={e => setPolicyForm({ ...policyForm, description: e.target.value })} /></label>
                   <button className="gold" style={{ marginTop: 8 }}><Plus size={14} />添加政策</button>
