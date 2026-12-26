@@ -12,15 +12,10 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   const [newPass, setNewPass] = useState("");
   const [internalForm, setInternalForm] = useState({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
   const [policyForm, setPolicyForm] = useState({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
-  const [forces, setForces] = useState<any[]>([]);
   const [relations, setRelations] = useState<any[]>([]);
 
   async function loadSummary() {
-    const [f, r] = await Promise.all([     
-      supabase.from("military_forces").select("country_id, personnel, branch, name, status"),
-      supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status")
-    ]);
-    if (!f.error) setForces(f.data || []);
+    const r = await supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status");
     if (!r.error) setRelations(r.data || []);
   }
 
@@ -33,12 +28,11 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   }, [countries]);
 
   function summaryOf(countryId: string) {
-    const totalPersonnel = forces.filter(f => f.country_id === countryId).reduce((a, f) => a + Number(f.personnel || 0), 0);
     const rels = relations.filter(r => r.country_a_id === countryId || r.country_b_id === countryId);
     const allies = rels.filter(r => ["盟友", "友好"].includes(r.relation_type) || ["军事同盟", "共同防御"].includes(r.military_status)).length;
     const hostile = rels.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || ["军事冲突", "边境对峙"].includes(r.military_status)).length;
     const trade = rels.filter(r => r.trade_status && r.trade_status !== "无贸易协定").length;
-    return { totalPersonnel, allies, hostile, trade, relationsCount: rels.length };
+    return { allies, hostile, trade, relationsCount: rels.length };
   }
 
   async function tryEnter(country: any, code: string) {
@@ -136,6 +130,11 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
     else await refreshUnlocked(unlocked.country.id);
   }
 
+  const unlockedForces = unlocked?.military_forces || [];
+  const unlockedEquipment = unlocked?.military_equipment || [];
+  const unlockedBudgets = unlocked?.military_budgets || [];
+  const unlockedPersonnel = unlockedForces.reduce((a: any, f: any) => a + Number(f.personnel || 0), 0);
+  const unlockedEquipTotal = unlockedEquipment.reduce((a: any, e: any) => a + Number(e.quantity || 0), 0);
   const unlockedSummary = unlocked?.country?.id ? summaryOf(unlocked.country.id) : null;
 
   return (
@@ -158,7 +157,6 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                   <span>实力分 <b>{Number(c.power_score || 0).toLocaleString("zh-CN")}</b></span>
                   <span>人口 <b>{Number(c.population || 0).toLocaleString("zh-CN")}</b></span>
                   <span>GDP <b>{Number(c.gdp || 0).toLocaleString("zh-CN")}</b></span>
-                  <span>兵力 <b>{st.totalPersonnel.toLocaleString("zh-CN")}</b></span>
                   <span>盟友/友好 <b>{st.allies}</b></span>
                   <span>贸易关系 <b>{st.trade}</b></span>
                 </div>
@@ -179,7 +177,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               <h2>进入 {selected.name} 内部面板</h2>
               <button className="textbtn" onClick={() => setSelected(null)}><X size={16} /></button>
             </div>
-            <p className="hint">请输入该国专属通行码。未获授权无法查看内部资料。</p>
+            <p className="hint">请输入该国专属通行码。未获授权无法查看内部资料与本国军力。</p>
             <label className="field">国家通行码
               <input type="password" value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="请输入通行码" />
             </label>
@@ -215,13 +213,90 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
             </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
-              <h2>国防与外交摘要</h2>
+              <h2>国防与外交摘要（仅本国可见）</h2>
               <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(130px,1fr))" }}>
-                <div className="stat"><div className="stathead"><span>总兵力</span><Shield size={14} /></div><strong style={{ fontSize: 18 }}>{Number(unlockedSummary?.totalPersonnel || 0).toLocaleString("zh-CN")}</strong></div>
+                <div className="stat"><div className="stathead"><span>本国总兵力</span><Shield size={14} /></div><strong style={{ fontSize: 18 }}>{unlockedPersonnel.toLocaleString("zh-CN")}</strong></div>
+                <div className="stat"><div className="stathead"><span>本国装备总数</span><Shield size={14} /></div><strong style={{ fontSize: 18 }}>{unlockedEquipTotal.toLocaleString("zh-CN")}</strong></div>
                 <div className="stat"><div className="stathead"><span>盟友 / 友好</span><Handshake size={14} /></div><strong style={{ fontSize: 18 }}>{unlockedSummary?.allies || 0}</strong></div>
                 <div className="stat"><div className="stathead"><span>敌对 / 冲突</span></div><strong style={{ fontSize: 18 }}>{unlockedSummary?.hostile || 0}</strong></div>
-                <div className="stat"><div className="stathead"><span>贸易关系</span></div><strong style={{ fontSize: 18 }}>{unlockedSummary?.trade || 0}</strong></div>
               </div>
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>国家年度报告摘要</h2>
+              <p style={{ margin: "6px 0", lineHeight: 1.8 }}>
+                {unlocked.country?.name} 为 {unlocked.country?.government || "未定政体"} 国家，首都 {unlocked.country?.capital || "未设"}，领导人 {unlocked.country?.leader || "未设"}。
+                当前人口 {Number(unlocked.country?.population || 0).toLocaleString("zh-CN")}，GDP {Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}，国库余额 {Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}。
+                本国军队总兵力 {unlockedPersonnel.toLocaleString("zh-CN")} 人，装备总数 {unlockedEquipTotal.toLocaleString("zh-CN")}；外交上盟友/友好 {unlockedSummary?.allies || 0} 个，敌对/冲突 {unlockedSummary?.hostile || 0} 个，贸易关系 {unlockedSummary?.trade || 0} 个。
+                当前正在推进的政策共 {unlocked.policies?.length || 0} 项。
+              </p>
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>本国军队列表</h2>
+              {unlockedForces.map((f: any) => (
+                <div className="listrow" key={f.id}>
+                  <span><b>{f.name}</b>（{f.branch}）</span>
+                  <span className="hint">兵力 {Number(f.personnel || 0).toLocaleString("zh-CN")} · {f.status}</span>
+                </div>
+              ))}
+              {!unlockedForces.length && <div className="hint">暂无军队组织记录。</div>}
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>本国装备档案</h2>
+              {unlockedEquipment.map((x: any) => (
+                <div className="listrow" key={x.id}>
+                  <span><b>{x.name}</b>（{x.category}）</span>
+                  <span className="hint">数量 {Number(x.quantity || 0).toLocaleString("zh-CN")} · {x.status}</span>
+                </div>
+              ))}
+              {!unlockedEquipment.length && <div className="hint">暂无装备档案。</div>}
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>本国国防预算</h2>
+              {unlockedBudgets.map((b: any) => (
+                <div className="listrow" key={b.id}>
+                  <span><b>{b.year}</b></span>
+                  <span className="hint">批准 {Number(b.approved_budget || 0).toLocaleString("zh-CN")} · 实际支出 {Number(b.actual_spent || 0).toLocaleString("zh-CN")}</span>
+                </div>
+              ))}
+              {!unlockedBudgets.length && <div className="hint">暂无国防预算记录。</div>}
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>该国外交关系</h2>
+              {relations
+                .filter(r => r.country_a_id === unlocked.country.id || r.country_b_id === unlocked.country.id)
+                .map(r => {
+                  const otherId = r.country_a_id === unlocked.country.id ? r.country_b_id : r.country_a_id;
+                  const otherName = countries.find(c => c.id === otherId)?.name || "未知国家";
+                  return (
+                    <div className="listrow" key={r.id}>
+                      <span><b>{otherName}</b> · {r.relation_type}</span>
+                      <span className="hint">贸易：{r.trade_status} · 军事：{r.military_status}</span>
+                    </div>
+                  );
+                })}
+              {relations.filter(r => r.country_a_id === unlocked.country.id || r.country_b_id === unlocked.country.id).length === 0 && (
+                <div className="hint">暂无外交关系记录。</div>
+              )}
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>国家历史大事记</h2>
+              {unlocked.events?.map((e: any) => (
+                <div className="timeline" key={e.id}>
+                  <i />
+                  <div>
+                    <b>{e.title}</b>
+                    <small>{e.event_date || "日期未设"}</small>
+                    <p>{e.body}</p>
+                  </div>
+                </div>
+              ))}
+              {!unlocked.events?.length && <div className="hint">暂无相关历史事件。</div>}
             </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
@@ -249,67 +324,15 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
             {isAdmin && (
               <div className="panel" style={{ marginTop: 14 }}>
                 <h2>设置/重置国家通行码</h2>
-                <p className="hint">访客输入这个通行码后，才能看到该国内部资料。</p>
+                <p className="hint">访客输入这个通行码后，才能看到该国内部资料与本国军力。</p>
                 <div className="actions">
                   <input type="text" value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="输入新通行码（至少4位）" style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "8px", color: "var(--text)" }} />
                   <button className="gold" onClick={savePassport}><Lock size={14} />保存通行码</button>
                 </div>
               </div>
             )}
-                        <div className="panel" style={{ marginTop: 14 }}>
-              <h2>国家年度报告摘要</h2>
-              <p style={{ margin: "6px 0", lineHeight: 1.8 }}>
-                {unlocked.country?.name} 为 {unlocked.country?.government || "未定政体"} 国家，首都 {unlocked.country?.capital || "未设"}，领导人 {unlocked.country?.leader || "未设"}。
-                当前人口 {Number(unlocked.country?.population || 0).toLocaleString("zh-CN")}，GDP {Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}，国库余额 {Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}。
-                现有军队总兵力 {Number(unlockedSummary?.totalPersonnel || 0).toLocaleString("zh-CN")} 人；外交上盟友/友好 {unlockedSummary?.allies || 0} 个，敌对/冲突 {unlockedSummary?.hostile || 0} 个，贸易关系 {unlockedSummary?.trade || 0} 个。
-                当前正在推进的政策共 {unlocked.policies?.length || 0} 项。
-              </p>
-            </div>
-
-                                  <div className="panel" style={{ marginTop: 14 }}>
-              <h2>该国外交关系</h2>
-              {relations
-                .filter(r => r.country_a_id === unlocked.country.id || r.country_b_id === unlocked.country.id)
-                .map(r => {
-                  const otherId = r.country_a_id === unlocked.country.id ? r.country_b_id : r.country_a_id;
-                  const otherName = countries.find(c => c.id === otherId)?.name || "未知国家";
-                  return (
-                    <div className="listrow" key={r.id}>
-                      <span><b>{otherName}</b> · {r.relation_type}</span>
-                      <span className="hint">贸易：{r.trade_status} · 军事：{r.military_status}</span>
-                    </div>
-                  );
-                })}
-              {relations.filter(r => r.country_a_id === unlocked.country.id || r.country_b_id === unlocked.country.id).length === 0 && (
-                <div className="hint">暂无外交关系记录。</div>
-              )}
-            </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
-              <h2>该国军队列表</h2>
-              {forces.filter(f => f.country_id === unlocked.country.id).map(f => (
-                <div className="listrow" key={f.id}>
-                  <span><b>{f.name}</b>（{f.branch}）</span>
-                  <span className="hint">兵力 {Number(f.personnel || 0).toLocaleString("zh-CN")} · {f.status}</span>
-                </div>
-              ))}
-              {forces.filter(f => f.country_id === unlocked.country.id).length === 0 && (
-                <div className="hint">暂无军队组织记录。</div>
-              )}
-            </div> <div className="panel" style={{ marginTop: 14 }}>
-              <h2>国家历史大事记</h2>
-              {unlocked.events?.map((e: any) => (
-                <div className="timeline" key={e.id}>
-                  <i />
-                  <div>
-                    <b>{e.title}</b>
-                    <small>{e.event_date || "日期未设"}</small>
-                    <p>{e.body}</p>
-                  </div>
-                </div>
-              ))}
-              {!unlocked.events?.length && <div className="hint">暂无相关历史事件。</div>}
-            </div> <div className="panel" style={{ marginTop: 14 }}>
               <h2>政策列表与进度</h2>
               {unlocked.policies?.map((p: any) => (
                 <div className="listrow" key={p.id} style={{ alignItems: "flex-start", gap: 10 }}>
