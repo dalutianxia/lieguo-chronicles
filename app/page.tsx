@@ -49,6 +49,7 @@ export default function Home() {
   const [panMode, setPanMode] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const [eventForm, setEventForm] = useState({ event_date: "", title: "", body: "", country_id: "" });
+    const [historyFilter, setHistoryFilter] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0, forces: 0 });
   const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0 });
@@ -536,15 +537,23 @@ export default function Home() {
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
-        {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
-
-        {page === "history" && <div className="columns">
+        {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={        
+          {page === "history" && <div className="columns">
           <div className="panel">
             <h2>历史时间线</h2>
-            {events.map(e => (
-              <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small><p>{e.body}</p></div></div>
-            ))}
-            {!events.length && <Empty text="暂无历史事件" />}
+            <div className="toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
+              <select value={historyFilter} onChange={e => setHistoryFilter(e.target.value)}>
+                <option value="">全部国家 / 大陆整体</option>
+                <option value="global">大陆整体</option>
+                {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+            {events
+              .filter(e => !historyFilter || (historyFilter === "global" ? !e.country_id : e.country_id === historyFilter))
+              .map(e => (
+                <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small><p>{e.body}</p></div></div>
+              ))}
+            {events.filter(e => !historyFilter || (historyFilter === "global" ? !e.country_id : e.country_id === historyFilter)).length === 0 && <Empty text="暂无历史事件" />}
           </div>
           {isAdmin && <form className="panel" onSubmit={addEvent}>
             <h2>记录新事件</h2>
