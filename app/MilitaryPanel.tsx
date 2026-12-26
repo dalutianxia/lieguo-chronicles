@@ -35,7 +35,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     if (!b.error) setBudgets(b.data || []);
   }
 
-  useEffect(() => { loadAll(); }, []);
+  useEffect(() => { if (isAdmin) loadAll(); }, [isAdmin]);
 
   const stats = useMemo(() => ({
     totalPersonnel: forces.reduce((a, f) => a + Number(f.personnel || 0), 0),
@@ -128,7 +128,12 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   }
 
   const money = (n: any) => Number(n || 0).toLocaleString("zh-CN");
-
+  if (!isAdmin) {
+    return <div className="panel">
+      <h2>军事国防档案</h2>
+      <div className="empty"><Shield size={28} /><span>军事档案仅管理员可查看。各国领导人请前往“国家面板”，输入本国通行码后查看本国军力、装备与国防预算。</span></div>
+    </div>;
+  }
   return (
     <div>
       <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
