@@ -537,7 +537,7 @@ export default function Home() {
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
-        {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={        
+       {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
           {page === "history" && <div className="columns">
           <div className="panel">
             <h2>历史时间线</h2>
