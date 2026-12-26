@@ -78,25 +78,29 @@ export default function Home() {
 
     const t = await supabase.from("territories").select("*, countries(name)");
     if (!t.error) setTerritories(t.data || []);
+    if (admin) {
+      const [mf, me] = await Promise.all([
+        supabase.from("military_forces").select("personnel"),
+        supabase.from("military_equipment").select("quantity")
+      ]);
+      if (!mf.error && mf.data) {
+        setWorldDefense(prev => ({
+          ...prev,
+          personnel: mf.data.reduce((a: any, x: any) => a + Number(x.personnel || 0), 0),
+          forces: mf.data.length
+        }));
+      }
+      if (!me.error && me.data) {
+        setWorldDefense(prev => ({
+          ...prev,
+          equipment: me.data.reduce((a: any, x: any) => a + Number(x.quantity || 0), 0)
+        }));
+      }
+    } else {
+      setWorldDefense({ personnel: 0, equipment: 0, forces: 0 });
+    }
 
-    const [mf, me, dr] = await Promise.all([
-      supabase.from("military_forces").select("personnel"),
-      supabase.from("military_equipment").select("quantity"),
-      supabase.from("diplomatic_relations").select("relation_type, military_status")
-    ]);
-    if (!mf.error && mf.data) {
-      setWorldDefense(prev => ({
-        ...prev,
-        personnel: mf.data.reduce((a: any, x: any) => a + Number(x.personnel || 0), 0),
-        forces: mf.data.length
-      }));
-    }
-    if (!me.error && me.data) {
-      setWorldDefense(prev => ({
-        ...prev,
-        equipment: me.data.reduce((a: any, x: any) => a + Number(x.quantity || 0), 0)
-      }));
-    }
+    const dr = await supabase.from("diplomatic_relations").select("relation_type, military_status");
     if (!dr.error && dr.data) {
       setWorldDiplomacy({
         total: dr.data.length,
@@ -357,14 +361,17 @@ export default function Home() {
             <Stat label="历史事件" value={money(events.length)} note="已记录事件" icon={<ScrollText />} />
           </div>
 
-          <div className="panel" style={{ marginBottom: 16 }}>
+             <div className="panel" style={{ marginBottom: 16 }}>
             <div className="panelhead"><h2>世界国防与外交概览</h2><button className="textbtn" onClick={() => setPage("military")}>国防档案 →</button></div>
             <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", marginBottom: 0 }}>
-              <Stat label="军队总兵力" value={money(worldDefense.personnel)} note={`共 ${worldDefense.forces} 支军队记录`} icon={<Shield />} />
-              <Stat label="装备总数" value={money(worldDefense.equipment)} note="各国装备档案合计" icon={<Shield />} />
+              {isAdmin && <>
+                <Stat label="军队总兵力" value={money(worldDefense.personnel)} note={`共 ${worldDefense.forces} 支军队记录`} icon={<Shield />} />
+                <Stat label="装备总数" value={money(worldDefense.equipment)} note="各国装备档案合计" icon={<Shield />} />
+              </>}
               <Stat label="外交关系" value={money(worldDiplomacy.total)} note="已记录双边关系" icon={<Handshake />} />
               <Stat label="盟友 / 友好" value={money(worldDiplomacy.friendly)} note={`敌对/冲突 ${worldDiplomacy.hostile}`} icon={<Handshake />} />
             </div>
+            {!isAdmin && <p className="hint" style={{ margin: "10px 0 0" }}>军队总兵力与装备总数仅管理员可见；各国军力由本国领导人从“国家面板”输入通行码查看。</p>}
           </div>
 
           <div className="columns">
