@@ -231,7 +231,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
               <label className="field">国家<select value={forceForm.country_id} onChange={e => setForceForm({ ...forceForm, country_id: e.target.value })}><option value="">请选择</option>{countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
               <label className="field">军种<select value={forceForm.branch} onChange={e => setForceForm({ ...forceForm, branch: e.target.value })}>{branches.map(b => <option key={b} value={b}>{b}</option>)}</select></label>
               <label className="field">部队名称<input required value={forceForm.name} onChange={e => setForceForm({ ...forceForm, name: e.target.value })} /></label>
-              <label className="field">兵力<input type="number" value={forceForm.personnel} onChange={e => setForceForm({ ...forceForm, personnel: Number(e.target.value) })} /></label>
+              <label className="field">兵力<input type="number" value={forceForm.personnel} onChange={e => setForceForm({ ...forceForm, personnel: e.target.value as any })} /></label>
               <label className="field">指挥官<input value={forceForm.commander} onChange={e => setForceForm({ ...forceForm, commander: e.target.value })} /></label>
               <label className="field">状态<input value={forceForm.status} onChange={e => setForceForm({ ...forceForm, status: e.target.value })} /></label>
             </div>
@@ -249,7 +249,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
               <label className="field">国家<select value={equipForm.country_id} onChange={e => setEquipForm({ ...equipForm, country_id: e.target.value })}><option value="">请选择</option>{countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
               <label className="field">装备类别<select value={equipForm.category} onChange={e => setEquipForm({ ...equipForm, category: e.target.value })}>{equipCats.map(x => <option key={x} value={x}>{x}</option>)}</select></label>
               <label className="field">装备名称<input required value={equipForm.name} onChange={e => setEquipForm({ ...equipForm, name: e.target.value })} /></label>
-              <label className="field">数量<input type="number" value={equipForm.quantity} onChange={e => setEquipForm({ ...equipForm, quantity: Number(e.target.value) })} /></label>
+              <label className="field">数量<input type="number" value={equipForm.quantity} onChange={e => setEquipForm({ ...equipForm, quantity: e.target.value as any })} /></label>
               <label className="field">状态<input value={equipForm.status} onChange={e => setEquipForm({ ...equipForm, status: e.target.value })} /></label>
             </div>
             <label className="field">说明<textarea rows={2} value={equipForm.description} onChange={e => setEquipForm({ ...equipForm, description: e.target.value })} /></label>
@@ -265,8 +265,8 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <div className="formgrid">
               <label className="field">国家<select value={budgetForm.country_id} onChange={e => setBudgetForm({ ...budgetForm, country_id: e.target.value })}><option value="">请选择</option>{countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
               <label className="field">年度<input value={budgetForm.year} onChange={e => setBudgetForm({ ...budgetForm, year: e.target.value })} /></label>
-              <label className="field">批准预算<input type="number" value={budgetForm.approved_budget} onChange={e => setBudgetForm({ ...budgetForm, approved_budget: Number(e.target.value) })} /></label>
-              <label className="field">实际支出<input type="number" value={budgetForm.actual_spent} onChange={e => setBudgetForm({ ...budgetForm, actual_spent: Number(e.target.value) })} /></label>
+              <label className="field">批准预算<input type="number" value={budgetForm.approved_budget} onChange={e => setBudgetForm({ ...budgetForm, approved_budget: e.target.value as any })} /></label>
+              <label className="field">实际支出<input type="number" value={budgetForm.actual_spent} onChange={e => setBudgetForm({ ...budgetForm, actual_spent: e.target.value as any })} /></label>
             </div>
             <label className="field">说明<textarea rows={2} value={budgetForm.description} onChange={e => setBudgetForm({ ...budgetForm, description: e.target.value })} /></label>
             <div className="actions"><button className="gold"><Save size={14} />保存预算</button><button type="button" className="secondary" onClick={() => setModal("")}>取消</button></div>
