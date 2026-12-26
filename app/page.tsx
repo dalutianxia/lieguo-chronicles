@@ -480,7 +480,7 @@ export default function Home() {
             >
               {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
               {territories.map(t => (
-                <polygon key={t.id} points={(t.points || []).map((p: any) => p.join(",")).join(" ")} fill={(t.color || "#c7a45c") + "88"} stroke={t.color || "#d8bd80"} strokeWidth="2">
+                <polygon key={t.id} points={(t.points || []).map((p: any) => p.join(",")).join(" ")} fill={(t.color || "#c7a45c") + "88"} stroke={t.color || "#d8bd80"} strokeWidth="2" onClick={() => alert((t.countries?.name || "国家区域") + " · " + (t.points || []).length + " 个边界点")}>
                   <title>{t.countries?.name || "国家区域"}</title>
                 </polygon>
               ))}
