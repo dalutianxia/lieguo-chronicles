@@ -34,7 +34,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
     description: ""
   });
   const [notice, setNotice] = useState("");
-
+  const [history, setHistory] = useState<any[]>([]);
   const nameOf = (id: string) => countries.find(c => c.id === id)?.name || "未知国家";
 
   async function loadRelations() {
@@ -42,8 +42,15 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
     if (!error && data) setRelations(data as Relation[]);
   }
 
-  useEffect(() => {
+    useEffect(() => {
     loadRelations();
+    supabase
+      .from("history_events")
+      .select("*")
+      .ilike("title", "%外交%")
+      .order("created_at", { ascending: false })
+      .limit(20)
+      .then(({ data }) => setHistory(data || []));
   }, []);
 
   const stats = useMemo(() => {
@@ -188,6 +195,20 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
         </div>
 
         {!filtered.length && <div className="empty"><Handshake size={26} /><span>暂无外交关系记录</span></div>}
+      </div>
+            <div className="panel" style={{ marginTop: 16 }}>
+        <h2>最近外交历史</h2>
+        {history.map(h => (
+          <div className="timeline" key={h.id}>
+            <i />
+            <div>
+              <b>{h.title}</b>
+              <small>{h.event_date || "日期未设"}</small>
+              <p>{h.body}</p>
+            </div>
+          </div>
+        ))}
+        {!history.length && <div className="hint">暂无外交历史记录。</div>}
       </div>
 
       {showForm && (
