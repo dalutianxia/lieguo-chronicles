@@ -257,7 +257,37 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               </div>
             )}
 
-                       <div className="panel" style={{ marginTop: 14 }}>
+                                  <div className="panel" style={{ marginTop: 14 }}>
+              <h2>该国外交关系</h2>
+              {relations
+                .filter(r => r.country_a_id === unlocked.country.id || r.country_b_id === unlocked.country.id)
+                .map(r => {
+                  const otherId = r.country_a_id === unlocked.country.id ? r.country_b_id : r.country_a_id;
+                  const otherName = countries.find(c => c.id === otherId)?.name || "未知国家";
+                  return (
+                    <div className="listrow" key={r.id}>
+                      <span><b>{otherName}</b> · {r.relation_type}</span>
+                      <span className="hint">贸易：{r.trade_status} · 军事：{r.military_status}</span>
+                    </div>
+                  );
+                })}
+              {relations.filter(r => r.country_a_id === unlocked.country.id || r.country_b_id === unlocked.country.id).length === 0 && (
+                <div className="hint">暂无外交关系记录。</div>
+              )}
+            </div>
+
+            <div className="panel" style={{ marginTop: 14 }}>
+              <h2>该国军队列表</h2>
+              {forces.filter(f => f.country_id === unlocked.country.id).map(f => (
+                <div className="listrow" key={f.id}>
+                  <span><b>{f.name}</b>（{f.branch}）</span>
+                  <span className="hint">兵力 {Number(f.personnel || 0).toLocaleString("zh-CN")} · {f.status}</span>
+                </div>
+              ))}
+              {forces.filter(f => f.country_id === unlocked.country.id).length === 0 && (
+                <div className="hint">暂无军队组织记录。</div>
+              )}
+            </div> <div className="panel" style={{ marginTop: 14 }}>
               <h2>国家历史大事记</h2>
               {unlocked.events?.map((e: any) => (
                 <div className="timeline" key={e.id}>
