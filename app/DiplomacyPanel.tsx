@@ -175,7 +175,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
               {filtered.map(r => (
                 <tr key={r.id}>
                   <td><b>{nameOf(r.country_a_id)}</b></td>
-                  <td><span className="rel-badge">{r.relation_type}</span></td>
+                  <td><span className="rel-badge" style={{ color: ["盟友","友好","贸易伙伴"].includes(r.relation_type) ? "#83c9a5" : ["敌对","交战","紧张"].includes(r.relation_type) ? "#f0a6ae" : ["附庸国","宗主国"].includes(r.relation_type) ? "#e7ca8d" : undefined }}>{r.relation_type}</span></td>
                   <td><b>{nameOf(r.country_b_id)}</b></td>
                   <td>{r.trade_status}</td>
                   <td>{r.military_status}</td>
