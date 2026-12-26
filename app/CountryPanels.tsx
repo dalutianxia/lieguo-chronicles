@@ -16,8 +16,8 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   const [relations, setRelations] = useState<any[]>([]);
 
   async function loadSummary() {
-    const [f, r] = await Promise.all([
-      supabase.from("military_forces").select("country_id, personnel"),
+    const [f, r] = await Promise.all([     
+      supabase.from("military_forces").select("country_id, personnel, branch, name, status"),
       supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status")
     ]);
     if (!f.error) setForces(f.data || []);
