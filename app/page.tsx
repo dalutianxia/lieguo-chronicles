@@ -1,11 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2 } from "lucide-react";
+import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2, MapPin } from "lucide-react";
 import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
 import MilitaryPanel from "./MilitaryPanel";
+import CitiesPanel from "./CitiesPanel";
 
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
@@ -19,11 +20,12 @@ type Territory = { id: string; country_id: string; points: [number, number][]; c
 const blank = {
   name: "", capital: "", government: "", leader: "", population: 0, area: 0, gdp: 0,
   treasury: 0, income: 0, expense: 0, language: "", description: "", flag_url: "",
-  power_score: 0, tech_level: 1, fortification: 50
+  power_score: 0, tech_level: 1
 };
 
 const nav = [
-  ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2], ["map", "世界地图", Map],
+  ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2],
+  ["map", "世界地图", Map], ["cities", "城市系统", MapPin],
   ["economy", "财政经济", Coins], ["society", "人口社会", Users], ["military", "军事国防", Shield],
   ["diplomacy", "外交中心", Handshake], ["history", "历史档案", ScrollText], ["settings", "系统设置", Settings]
 ] as const;
@@ -155,8 +157,7 @@ export default function Home() {
       income: Number(form.income || 0),
       expense: Number(form.expense || 0),
       power_score: Number(form.power_score || 0),
-      tech_level: Math.max(1, Math.min(10, Number(form.tech_level || 1))),
-      fortification: Math.max(0, Math.min(100, Number(form.fortification || 50)))
+      tech_level: Math.max(1, Math.min(10, Number(form.tech_level || 1)))
     };
     delete payload.id; delete payload.created_at;
     const res = editing
@@ -409,6 +410,7 @@ export default function Home() {
         </>}
 
         {page === "panels" && <CountryPanels countries={countries} isAdmin={isAdmin} onReload={load} />}
+        {page === "cities" && <CitiesPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "countries" && <div className="columns countrylayout">
           <div className="panel">
@@ -439,7 +441,7 @@ export default function Home() {
                 <Field label="政体"><input value={form.government || ""} onChange={e => setForm({ ...form, government: e.target.value })} /></Field>
                 <Field label="国家元首"><input value={form.leader || ""} onChange={e => setForm({ ...form, leader: e.target.value })} /></Field>
                 <Field label="官方语言"><input value={form.language || ""} onChange={e => setForm({ ...form, language: e.target.value })} /></Field>
-                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"], ["tech_level", "科技等级 (1-10)"], ["fortification", "城防坚固度 (0-100)"]].map(([k, l]) => (
+                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"], ["tech_level", "科技等级 (1-10)"]].map(([k, l]) => (
                   <Field label={l} key={k}><input type="number" value={form[k] ?? 0} onChange={e => setForm({ ...form, [k]: e.target.value })} /></Field>
                 ))}
               </div>
@@ -555,7 +557,6 @@ export default function Home() {
         </div>}
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
-
         {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "history" && <div className="columns">
