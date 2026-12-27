@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake, MapPin } from "lucide-react";
+import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake } from "lucide-react";
 
 export default function CountryPanels({ countries, isAdmin, onReload }: { countries: any[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [selected, setSelected] = useState<any | null>(null);
@@ -14,14 +14,20 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   const [policyForm, setPolicyForm] = useState({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
   const [relations, setRelations] = useState<any[]>([]);
   const [cities, setCities] = useState<any[]>([]);
+  const [agreements, setAgreements] = useState<any[]>([]);
+  const [conflicts, setConflicts] = useState<any[]>([]);
 
   async function loadSummary() {
-    const [r, ct] = await Promise.all([
+    const [r, ct, ag, mc] = await Promise.all([
       supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status"),
-      supabase.from("cities").select("*")
+      supabase.from("cities").select("*"),
+      supabase.from("diplomatic_agreements").select("*"),
+      supabase.from("military_conflicts").select("*")
     ]);
     if (!r.error) setRelations(r.data || []);
     if (!ct.error) setCities(ct.data || []);
+    if (!ag.error) setAgreements(ag.data || []);
+    if (!mc.error) setConflicts(mc.data || []);
   }
 
   useEffect(() => { loadSummary(); }, []);
@@ -42,7 +48,14 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
     const allies = rels.filter(r => ["盟友", "友好"].includes(r.relation_type) || ["军事同盟", "共同防御"].includes(r.military_status)).length;
     const hostile = rels.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || ["军事冲突", "边境对峙"].includes(r.military_status)).length;
     const trade = rels.filter(r => r.trade_status && r.trade_status !== "无贸易协定").length;
-    return { allies, hostile, trade, relationsCount: rels.length };
+    const ags = agreements.filter(a => a.country_a_id === countryId || a.country_b_id === countryId);
+    const mcs = conflicts.filter(m => m.attacker_id === countryId || m.defender_id === countryId);
+    return {
+      allies, hostile, trade, relationsCount: rels.length,
+      agreementsCount: ags.length,
+      conflictsCount: mcs.length,
+      latestConflict: mcs[0]?.name || "无"
+    };
   }
 
   async function tryEnter(country: any, code: string) {
@@ -175,6 +188,9 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                   <span>GDP <b>{Number(c.gdp || 0).toLocaleString("zh-CN")}</b></span>
                   <span>盟友/友好 <b>{st.allies}</b></span>
                   <span>贸易关系 <b>{st.trade}</b></span>
+                  <span>条约/组织 <b>{st.agreementsCount}</b></span>
+                  <span>冲突 <b>{st.conflictsCount}</b></span>
+                  {st.latestConflict !== "无" && <span>最近冲突 <b>{st.latestConflict}</b></span>}
                 </div>
                 <button className="gold" style={{ marginTop: 10 }} onClick={() => openPanel(c)}>
                   <Lock size={14} /> {isAdmin ? "进入国家面板（管理员免密）" : "进入国家面板"}
