@@ -289,6 +289,16 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               ))}
               {!unlockedBudgets.length && <div className="hint">暂无国防预算记录。</div>}
             </div>
+                        <div className="panel" style={{ marginTop: 14 }}>
+              <h2>本国条约与国际组织</h2>
+              {(unlocked.agreements || []).map((a: any) => (
+                <div className="listrow" key={a.id}>
+                  <span><b>{a.name}</b>（{a.kind} · {a.status}）</span>
+                  <span className="hint">签署：{a.signed_date || "未设"}</span>
+                </div>
+              ))}
+              {!(unlocked.agreements || []).length && <div className="hint">尚未参与条约或国际组织。</div>}
+            </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
               <h2>该国外交关系</h2>
