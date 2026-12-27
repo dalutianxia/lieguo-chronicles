@@ -110,12 +110,17 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
       description: form.description || "",
       updated_at: new Date().toISOString()
     };
-
+    let targetId = editingId;
+    if (!targetId) {
+      const { data: e1 } = await supabase.from("diplomatic_relations").select("id").eq("country_a_id", form.country_a_id).eq("country_b_id", form.country_b_id).maybeSingle();
+      const { data: e2 } = await supabase.from("diplomatic_relations").select("id").eq("country_a_id", form.country_b_id).eq("country_b_id", form.country_a_id).maybeSingle();
+      targetId = e1?.id || e2?.id || null;
+    }
     let error;
-    if (editingId) {
-      ({ error } = await supabase.from("diplomatic_relations").update(payload).eq("id", editingId));
+    if (targetId) {
+      ({ error } = await supabase.from("diplomatic_relations").update(payload).eq("id", targetId));
     } else {
-      ({ error } = await supabase.from("diplomatic_relations").upsert(payload, { onConflict: "country_a_id,country_b_id" }));
+      ({ error } = await supabase.from("diplomatic_relations").insert(payload));
     }
 
     if (error) {
