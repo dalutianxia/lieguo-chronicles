@@ -16,6 +16,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [tab, setTab] = useState<"forces" | "equipment" | "budgets">("forces");
+  const [filterCountry, setFilterCountry] = useState("");
   const [modal, setModal] = useState<"" | "force" | "equipment" | "budget">("");
   const [editing, setEditing] = useState<string | null>(null);
   const [forceForm, setForceForm] = useState({ country_id: "", branch: "陆军", name: "", personnel: 0, commander: "", status: "现役", description: "" });
