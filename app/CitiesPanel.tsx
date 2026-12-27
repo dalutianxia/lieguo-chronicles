@@ -1,0 +1,176 @@
+"use client";
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { MapPin, Plus, Save, Trash2, X } from "lucide-react";
+
+type CountryLite = { id: string; name: string };
+type City = {
+  id: string; country_id: string; name: string; level: string;
+  is_capital: boolean; fortification: number; population: number; description: string | null;
+};
+
+const levels = ["野村", "小村", "小镇", "县城", "郡城", "都城", "大都"];
+
+export default function CitiesPanel({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
+  const [cities, setCities] = useState<City[]>([]);
+  const [filterCountry, setFilterCountry] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [form, setForm] = useState({ country_id: "", name: "", level: "野村", is_capital: false, fortification: 10, population: 0, description: "" });
+
+  const nameOf = (id: string) => countries.find(c => c.id === id)?.name || "未知国家";
+
+  async function loadCities() {
+    const { data, error } = await supabase.from("cities").select("*").order("is_capital", { ascending: false }).order("level", { ascending: true });
+    if (!error && data) setCities(data as City[]);
+  }
+
+  useEffect(() => { loadCities(); }, []);
+
+  const filtered = useMemo(() => cities.filter(c => !filterCountry || c.country_id === filterCountry), [cities, filterCountry]);
+
+  function openNew() {
+    setEditing(null);
+    setForm({ country_id: countries[0]?.id || "", name: "", level: "野村", is_capital: false, fortification: 10, population: 0, description: "" });
+    setShowForm(true);
+  }
+
+  function openEdit(c: City) {
+    setEditing(c.id);
+    setForm({
+      country_id: c.country_id, name: c.name, level: c.level, is_capital: c.is_capital,
+      fortification: c.fortification, population: c.population, description: c.description || ""
+    });
+    setShowForm(true);
+  }
+
+  async function saveCity(e: any) {
+    e.preventDefault();
+    if (!form.country_id || !form.name.trim()) return alert("请选择国家并填写城市名称");
+    if (form.is_capital) {
+      await supabase.from("cities").update({ is_capital: false }).eq("country_id", form.country_id).eq("is_capital", true);
+    }
+    const payload = {
+      country_id: form.country_id,
+      name: form.name.trim(),
+      level: form.level,
+      is_capital: form.is_capital,
+      fortification: Math.max(0, Math.min(100, Number(form.fortification || 0))),
+      population: Number(form.population || 0),
+      description: form.description || "",
+      updated_at: new Date().toISOString()
+    };
+    const res = editing
+      ? await supabase.from("cities").update(payload).eq("id", editing)
+      : await supabase.from("cities").insert(payload);
+    if (res.error) return alert("保存失败：" + res.error.message);
+    setShowForm(false); setEditing(null);
+    await loadCities(); await onReload();
+  }
+
+  async function deleteCity(id: string) {
+    if (!confirm("确定删除这座城市吗？")) return;
+    const r = await supabase.from("cities").delete().eq("id", id);
+    if (r.error) alert("删除失败：" + r.error.message); else await loadCities();
+  }
+
+  const money = (n: any) => Number(n || 0).toLocaleString("zh-CN");
+
+  return (
+    <div>
+      <div className="panel" style={{ marginBottom: 16 }}>
+        <div className="panelhead">
+          <h2>城市系统</h2>
+          <div className="toolbar" style={{ marginTop: 0 }}>
+            <select value={filterCountry} onChange={e => setFilterCountry(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+              <option value="">全部国家</option>
+              {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {isAdmin && <button className="gold" onClick={openNew}><Plus size={14} />新建城市</button>}
+          </div>
+        </div>
+
+        <div className="tablewrap">
+          <table>
+            <thead>
+              <tr>
+                <th>国家</th>
+                <th>城市</th>
+                <th>等级</th>
+                <th>城防</th>
+                <th>人口</th>
+                <th>说明</th>
+                {isAdmin && <th>操作</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map(c => (
+                <tr key={c.id}>
+                  <td><b>{nameOf(c.country_id)}</b></td>
+                  <td><b>{c.name}</b>{c.is_capital && <span className="cc-rank" style={{ marginLeft: 6 }}>（首都）</span>}</td>
+                  <td>{c.level}</td>
+                  <td>{Number(c.fortification || 0)}</td>
+                  <td>{money(c.population)}</td>
+                  <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{c.description || "—"}</td>
+                  {isAdmin && (
+                    <td>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openEdit(c)}><Save size={13} /></button>
+                        <button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteCity(c.id)}><Trash2 size={13} /></button>
+                      </div>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {!filtered.length && <div className="empty"><MapPin size={26} /><span>暂无城市记录</span></div>}
+      </div>
+
+      {showForm && (
+        <div className="modalback">
+          <form className="modal" style={{ width: "min(560px,100%)" }} onSubmit={saveCity}>
+            <div className="panelhead">
+              <h2>{editing ? "编辑城市" : "新建城市"}</h2>
+              <button type="button" className="textbtn" onClick={() => setShowForm(false)}><X size={16} /></button>
+            </div>
+            <div className="formgrid">
+              <label className="field">所属国家
+                <select value={form.country_id} onChange={e => setForm({ ...form, country_id: e.target.value })}>
+                  <option value="">请选择</option>
+                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>
+              <label className="field">城市名称
+                <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+              </label>
+              <label className="field">城市等级
+                <select value={form.level} onChange={e => setForm({ ...form, level: e.target.value })}>
+                  {levels.map(l => <option key={l} value={l}>{l}</option>)}
+                </select>
+              </label>
+              <label className="field">城防坚固度 0-100
+                <input type="number" min={0} max={100} value={form.fortification} onChange={e => setForm({ ...form, fortification: e.target.value as any })} />
+              </label>
+              <label className="field">人口
+                <input type="number" value={form.population} onChange={e => setForm({ ...form, population: e.target.value as any })} />
+              </label>
+              <label className="field" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 28 }}>
+                <input type="checkbox" checked={form.is_capital} onChange={e => setForm({ ...form, is_capital: e.target.checked })} />
+                设为该国首都
+              </label>
+            </div>
+            <label className="field">说明
+              <textarea rows={2} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} />
+            </label>
+            <div className="actions">
+              <button className="gold"><Save size={14} />保存城市</button>
+              <button type="button" className="secondary" onClick={() => setShowForm(false)}>取消</button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
