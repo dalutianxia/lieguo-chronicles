@@ -242,7 +242,7 @@ export default function Home() {
 
   async function exportBackup() {
     try {
-      const [c, e, t, m, p, f, q, b, d, wp] = await Promise.all([
+         const [c, e, t, m, p, f, q, b, d, wp, ct, ag, mc] = await Promise.all([
         supabase.from("countries").select("*"),
         supabase.from("history_events").select("*"),
         supabase.from("territories").select("*"),
@@ -252,9 +252,11 @@ export default function Home() {
         supabase.from("military_equipment").select("*"),
         supabase.from("military_budgets").select("*"),
         supabase.from("diplomatic_relations").select("*"),
-        supabase.from("country_internal_data").select("*")
+        supabase.from("country_internal_data").select("*"),
+        supabase.from("cities").select("*"),
+        supabase.from("diplomatic_agreements").select("*"),
+        supabase.from("military_conflicts").select("*")
       ]);
-
       const backup = {
         exported_at: new Date().toISOString(),
         countries: c.data || [],
@@ -266,7 +268,10 @@ export default function Home() {
         military_equipment: q.data || [],
         military_budgets: b.data || [],
         diplomatic_relations: d.data || [],
-        country_internal_data: wp.data || []
+        country_internal_data: wp.data || [],
+        cities: ct.data || [],
+        diplomatic_agreements: ag.data || [],
+        military_conflicts: mc.data || []
       };
 
       const blob = new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" });
