@@ -129,12 +129,14 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   }
 
   const money = (n: any) => Number(n || 0).toLocaleString("zh-CN");
+
   if (!isAdmin) {
     return <div className="panel">
       <h2>军事国防档案</h2>
       <div className="empty"><Shield size={28} /><span>军事档案仅管理员可查看。各国领导人请前往“国家面板”，输入本国通行码后查看本国军力、装备与国防预算。</span></div>
     </div>;
   }
+
   return (
     <div>
       <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
@@ -151,6 +153,10 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <button className={tab === "forces" ? "gold" : "secondary"} onClick={() => setTab("forces")}>军队组织</button>
             <button className={tab === "equipment" ? "gold" : "secondary"} onClick={() => setTab("equipment")}>装备档案</button>
             <button className={tab === "budgets" ? "gold" : "secondary"} onClick={() => setTab("budgets")}>国防预算</button>
+            <select value={filterCountry} onChange={e => setFilterCountry(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+              <option value="">全部国家</option>
+              {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
             {isAdmin && tab === "forces" && <button className="gold" onClick={() => openForce()}><Plus size={14} />新增部队</button>}
             {isAdmin && tab === "equipment" && <button className="gold" onClick={() => openEquip()}><Plus size={14} />新增装备</button>}
             {isAdmin && tab === "budgets" && <button className="gold" onClick={() => openBudget()}><Plus size={14} />新增预算</button>}
@@ -162,7 +168,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>国家</th><th>军种</th><th>部队名称</th><th>兵力</th><th>指挥官</th><th>状态</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {forces.map(f => (
+                {forces.filter(f => !filterCountry || f.country_id === filterCountry).map(f => (
                   <tr key={f.id}>
                     <td><b>{nameOf(f.country_id)}</b></td>
                     <td>{f.branch}</td>
@@ -185,7 +191,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>国家</th><th>装备名称</th><th>类别</th><th>数量</th><th>状态</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {equipment.map(x => (
+                {equipment.filter(x => !filterCountry || x.country_id === filterCountry).map(x => (
                   <tr key={x.id}>
                     <td><b>{nameOf(x.country_id)}</b></td>
                     <td>{x.name}</td>
@@ -207,7 +213,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>国家</th><th>年度</th><th>批准预算</th><th>实际支出</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {budgets.map(b => (
+                {budgets.filter(b => !filterCountry || b.country_id === filterCountry).map(b => (
                   <tr key={b.id}>
                     <td><b>{nameOf(b.country_id)}</b></td>
                     <td>{b.year}</td>
