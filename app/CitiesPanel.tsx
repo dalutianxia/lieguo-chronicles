@@ -29,6 +29,14 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
 
   const filtered = useMemo(() => cities.filter(c => !filterCountry || c.country_id === filterCountry), [cities, filterCountry]);
 
+  const stats = useMemo(() => {
+    const total = cities.length;
+    const capitals = cities.filter(c => c.is_capital).length;
+    const covered = new Set(cities.map(c => c.country_id)).size;
+    const avgFort = total ? Math.round(cities.reduce((a, c) => a + Number(c.fortification || 0), 0) / total) : 0;
+    return { total, capitals, covered, avgFort };
+  }, [cities]);
+
   function openNew() {
     setEditing(null);
     setForm({ country_id: countries[0]?.id || "", name: "", level: "野村", is_capital: false, fortification: 10, population: 0, description: "" });
@@ -78,6 +86,13 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
 
   return (
     <div>
+      <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", marginBottom: 16 }}>
+        <div className="stat"><div className="stathead"><span>城市总数</span><MapPin size={15} /></div><strong>{money(stats.total)}</strong><small>所有国家城市合计</small></div>
+        <div className="stat"><div className="stathead"><span>首都城市</span></div><strong>{money(stats.capitals)}</strong><small>已标记首都数量</small></div>
+        <div className="stat"><div className="stathead"><span>已建城国家</span></div><strong>{money(stats.covered)}</strong><small>拥有至少一座城市</small></div>
+        <div className="stat"><div className="stathead"><span>平均城防</span></div><strong>{money(stats.avgFort)}</strong><small>所有城市平均坚固度</small></div>
+      </div>
+
       <div className="panel" style={{ marginBottom: 16 }}>
         <div className="panelhead">
           <h2>城市系统</h2>
@@ -126,6 +141,22 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
           </table>
         </div>
         {!filtered.length && <div className="empty"><MapPin size={26} /><span>暂无城市记录</span></div>}
+      </div>
+
+      <div className="panel">
+        <h2>各国城市数量统计</h2>
+        {countries.map(c => {
+          const count = cities.filter(x => x.country_id === c.id).length;
+          if (!count) return null;
+          const cap = cities.find(x => x.country_id === c.id && x.is_capital);
+          return (
+            <div className="listrow" key={c.id}>
+              <span><b>{c.name}</b>{cap ? `（首都：${cap.name}）` : ""}</span>
+              <span className="hint">{count} 座城市</span>
+            </div>
+          );
+        })}
+        {!cities.length && <div className="hint">暂无城市数据。</div>}
       </div>
 
       {showForm && (
