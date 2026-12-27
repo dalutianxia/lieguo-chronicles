@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Pencil, Trash2, Save, X, Menu, Building2 } from "lucide-react";
+import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2 } from "lucide-react";
 import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
@@ -49,7 +49,7 @@ export default function Home() {
   const [panMode, setPanMode] = useState(false);
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const [eventForm, setEventForm] = useState({ event_date: "", title: "", body: "", country_id: "" });
-    const [historyFilter, setHistoryFilter] = useState("");
+  const [historyFilter, setHistoryFilter] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
   const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0, forces: 0 });
   const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0 });
@@ -79,6 +79,7 @@ export default function Home() {
 
     const t = await supabase.from("territories").select("*, countries(name)");
     if (!t.error) setTerritories(t.data || []);
+
     if (admin) {
       const [mf, me] = await Promise.all([
         supabase.from("military_forces").select("personnel"),
@@ -362,7 +363,7 @@ export default function Home() {
             <Stat label="历史事件" value={money(events.length)} note="已记录事件" icon={<ScrollText />} />
           </div>
 
-             <div className="panel" style={{ marginBottom: 16 }}>
+          <div className="panel" style={{ marginBottom: 16 }}>
             <div className="panelhead"><h2>世界国防与外交概览</h2><button className="textbtn" onClick={() => setPage("military")}>国防档案 →</button></div>
             <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", marginBottom: 0 }}>
               {isAdmin && <>
@@ -480,7 +481,14 @@ export default function Home() {
             >
               {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
               {territories.map(t => (
-                <polygon key={t.id} points={(t.points || []).map((p: any) => p.join(",")).join(" ")} fill={(t.color || "#c7a45c") + "88"} stroke={t.color || "#d8bd80"} strokeWidth="2" onClick={() => alert((t.countries?.name || "国家区域") + " · " + (t.points || []).length + " 个边界点")}>
+                <polygon
+                  key={t.id}
+                  points={(t.points || []).map((p: any) => p.join(",")).join(" ")}
+                  fill={(t.color || "#c7a45c") + "88"}
+                  stroke={t.color || "#d8bd80"}
+                  strokeWidth="2"
+                  onClick={() => alert((t.countries?.name || "国家区域") + " · " + (t.points || []).length + " 个边界点")}
+                >
                   <title>{t.countries?.name || "国家区域"}</title>
                 </polygon>
               ))}
@@ -537,8 +545,9 @@ export default function Home() {
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
-       {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
-          {page === "history" && <div className="columns">
+        {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
+
+        {page === "history" && <div className="columns">
           <div className="panel">
             <h2>历史时间线</h2>
             <div className="toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
@@ -616,7 +625,7 @@ function Field({ label, children }: any) {
 function CountryTable({ rows, onSelect, money }: any) {
   return <div className="tablewrap">
     <table>
-      <thead><tr><th>国家</th><th>首都</th><th>人口</th><th>GDP</th><th></th></tr></thead>
+      <thead><tr><th>国家</th><th>首都</th><th>人口</th><th>GDP</th><th>实力分</th><th></th></tr></thead>
       <tbody>
         {rows.map((c: Country) => (
           <tr key={c.id}>
@@ -627,6 +636,7 @@ function CountryTable({ rows, onSelect, money }: any) {
             <td>{c.capital || "—"}</td>
             <td>{money(c.population)}</td>
             <td>{money(c.gdp)}</td>
+            <td>{money(c.power_score)}</td>
             <td><Eye size={15} /></td>
           </tr>
         ))}
