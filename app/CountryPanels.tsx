@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake } from "lucide-react";
+import CountryChat from "./CountryChat";
 
 export default function CountryPanels({ countries, isAdmin, onReload }: { countries: any[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [selected, setSelected] = useState<any | null>(null);
@@ -10,6 +11,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [newPass, setNewPass] = useState("");
+  const [unlockCode, setUnlockCode] = useState("");
   const [internalForm, setInternalForm] = useState({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
   const [policyForm, setPolicyForm] = useState({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
   const [relations, setRelations] = useState<any[]>([]);
@@ -400,6 +402,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                 </div>
               </div>
             )}
+                        <CountryChat countryId={unlocked.country.id} passcode={unlockCode} countries={countries} />
 
             <div className="panel" style={{ marginTop: 14 }}>
               <h2>政策列表与进度</h2>
