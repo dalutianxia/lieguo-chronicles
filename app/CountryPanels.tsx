@@ -72,6 +72,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
     }
     setSelected(null);
     setUnlocked(data);
+    setUnlockCode(code);
     setPasscode("");
     if (data?.internal) {
       setInternalForm({
