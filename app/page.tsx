@@ -11,12 +11,17 @@ type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
   population: number; area: number; gdp: number; treasury: number; income: number; expense: number;
   language: string | null; flag_url: string | null; description: string | null; created_at?: string;
-  power_score: number;
+  power_score: number; tech_level: number; fortification: number;
 };
 type EventRow = { id: string; event_date: string | null; title: string; body: string | null; country_id: string | null; country_name?: string };
 type Territory = { id: string; country_id: string; points: [number, number][]; color?: string | null; countries?: { name?: string } | null };
 
-const blank = { name: "", capital: "", government: "", leader: "", population: 0, area: 0, gdp: 0, treasury: 0, income: 0, expense: 0, language: "", description: "", flag_url: "", power_score: 0 };
+const blank = {
+  name: "", capital: "", government: "", leader: "", population: 0, area: 0, gdp: 0,
+  treasury: 0, income: 0, expense: 0, language: "", description: "", flag_url: "",
+  power_score: 0, tech_level: 1, fortification: 50
+};
+
 const nav = [
   ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2], ["map", "世界地图", Map],
   ["economy", "财政经济", Coins], ["society", "人口社会", Users], ["military", "军事国防", Shield],
@@ -143,9 +148,15 @@ export default function Home() {
     setSaving(true);
     const payload = {
       ...form,
-      population: Number(form.population || 0), area: Number(form.area || 0), gdp: Number(form.gdp || 0),
-      treasury: Number(form.treasury || 0), income: Number(form.income || 0), expense: Number(form.expense || 0),
-      power_score: Number(form.power_score || 0)
+      population: Number(form.population || 0),
+      area: Number(form.area || 0),
+      gdp: Number(form.gdp || 0),
+      treasury: Number(form.treasury || 0),
+      income: Number(form.income || 0),
+      expense: Number(form.expense || 0),
+      power_score: Number(form.power_score || 0),
+      tech_level: Math.max(1, Math.min(10, Number(form.tech_level || 1))),
+      fortification: Math.max(0, Math.min(100, Number(form.fortification || 50)))
     };
     delete payload.id; delete payload.created_at;
     const res = editing
@@ -405,7 +416,7 @@ export default function Home() {
               <h2>国家档案库 <span className="count">{countries.length}</span></h2>
               <div className="search"><Search size={15} /><input placeholder="搜索国家或首都" value={query} onChange={e => setQuery(e.target.value)} /></div>
             </div>
-          <CountryTable rows={filtered} onSelect={c => { setSelected(c); setForm({ ...c }); setEditing(isAdmin ? c.id : null); if(!isAdmin) setNotice("访客只读模式：管理员登录后可编辑国家资料"); }} money={money} />
+            <CountryTable rows={filtered} onSelect={c => { setSelected(c); setForm({ ...c }); setEditing(isAdmin ? c.id : null); if (!isAdmin) setNotice("访客只读模式：管理员登录后可编辑国家资料"); }} money={money} />
             {!filtered.length && <Empty text="没有找到国家档案" />}
           </div>
           <div className="panel formpanel">
@@ -428,7 +439,7 @@ export default function Home() {
                 <Field label="政体"><input value={form.government || ""} onChange={e => setForm({ ...form, government: e.target.value })} /></Field>
                 <Field label="国家元首"><input value={form.leader || ""} onChange={e => setForm({ ...form, leader: e.target.value })} /></Field>
                 <Field label="官方语言"><input value={form.language || ""} onChange={e => setForm({ ...form, language: e.target.value })} /></Field>
-                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"]].map(([k, l]) => (
+                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"], ["tech_level", "科技等级 (1-10)"], ["fortification", "城防坚固度 (0-100)"]].map(([k, l]) => (
                   <Field label={l} key={k}><input type="number" value={form[k] ?? 0} onChange={e => setForm({ ...form, [k]: e.target.value })} /></Field>
                 ))}
               </div>
@@ -583,11 +594,11 @@ export default function Home() {
             <p className="hint">当前身份：{isAdmin ? "管理员" : "访客只读"} {sessionEmail && " · " + sessionEmail}</p>
             {!isAdmin && <button className="gold" onClick={() => setShowLogin(true)}>管理员登录</button>}
             <p className="hint">管理员账号需在 Supabase Authentication 创建，并在 profiles 表中设置 role = admin。</p>
-<p className="hint" style={{ marginTop: 12 }}>
-  <a href="https://official-site-mauve-two.vercel.app" target="_blank" rel="noopener" style={{ color: "var(--gold2)" }}>
-    访问《大陆天下》官方网站 →
-  </a>
-</p>
+            <p className="hint" style={{ marginTop: 12 }}>
+              <a href="https://official-site-mauve-two.vercel.app" target="_blank" rel="noopener" style={{ color: "var(--gold2)" }}>
+                访问《大陆天下》官方网站 →
+              </a>
+            </p>
           </div>
           <div className="panel">
             <h2>数据备份与部署</h2>
