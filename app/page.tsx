@@ -405,7 +405,7 @@ export default function Home() {
               <h2>国家档案库 <span className="count">{countries.length}</span></h2>
               <div className="search"><Search size={15} /><input placeholder="搜索国家或首都" value={query} onChange={e => setQuery(e.target.value)} /></div>
             </div>
-            <CountryTable rows={filtered} onSelect={c => { setSelected(c); setForm({ ...c }); setEditing(c.id); }} money={money} />
+          <CountryTable rows={filtered} onSelect={c => { setSelected(c); setForm({ ...c }); setEditing(isAdmin ? c.id : null); if(!isAdmin) setNotice("访客只读模式：管理员登录后可编辑国家资料"); }} money={money} />
             {!filtered.length && <Empty text="没有找到国家档案" />}
           </div>
           <div className="panel formpanel">
