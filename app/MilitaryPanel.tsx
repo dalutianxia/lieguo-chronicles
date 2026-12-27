@@ -36,7 +36,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   const [equipForm, setEquipForm] = useState({ country_id: "", name: "", category: "常规装备", quantity: 0, status: "可用", description: "" });
   const [budgetForm, setBudgetForm] = useState({ country_id: "", year: "本年度", approved_budget: 0, actual_spent: 0, description: "" });
   const [conflictForm, setConflictForm] = useState({ name: "", status: "进行中", start_date: "", end_date: "", attacker_id: "", defender_id: "", casualty_attacker: 0, casualty_defender: 0, description: "" });
-  const [warForm, setWarForm] = useState({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "" });
+  const [warForm, setWarForm] = useState({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "", defender_city_id: "" });
   const [warResult, setWarResult] = useState<any | null>(null);
 
   const nameOf = (id: string | null) => id ? (countries.find(c => c.id === id)?.name || "未知国家") : "未指定";
@@ -163,7 +163,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     if (r.error) alert("删除失败：" + r.error.message); else await loadAll();
   }
 
-  function calcSide(countryId: string, isAttacker: boolean, marchId: string, isSiege: boolean) {
+  function calcSide(countryId: string, isAttacker: boolean, marchId: string, isSiege: boolean, cityId?: string) {
     const c = countries.find(x => x.id === countryId);
     const fs = forces.filter(f => f.country_id === countryId);
     const totalPersonnel = fs.reduce((a, f) => a + Number(f.personnel || 0), 0);
@@ -177,7 +177,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     const equipTotal = equipment.filter(e => e.country_id === countryId).reduce((a, e) => a + Number(e.quantity || 0), 0);
     const tech = Math.max(1, Math.min(10, Number(c?.tech_level ?? 1)));
     const countryCities = cities.filter(x => x.country_id === countryId);
-    const defenseCity = countryCities.find(x => x.is_capital) || countryCities[0];
+    const defenseCity = cityId ? countryCities.find(x => x.id === cityId) : (countryCities.find(x => x.is_capital) || countryCities[0]);
     const fort = isAttacker ? 0 : Math.max(0, Math.min(100, Number(defenseCity?.fortification ?? 10)));
     const techMod = 1 + (tech - 1) * 0.06;
     const supplyMod = 0.6 + Math.max(0, Math.min(100, avgSupply)) / 100 * 0.4;
@@ -196,7 +196,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     if (!warForm.attacker_id || !warForm.defender_id) return alert("请选择进攻方和防御方");
     if (warForm.attacker_id === warForm.defender_id) return alert("进攻方和防御方不能是同一国家");
     const att = calcSide(warForm.attacker_id, true, warForm.march, warForm.siege);
-    const def = calcSide(warForm.defender_id, false, warForm.march, warForm.siege);
+    const def = calcSide(warForm.defender_id, false, warForm.march, warForm.siege, warForm.defender_city_id || undefined);
     if (att.totalPersonnel <= 0 && def.totalPersonnel <= 0) return alert("双方都没有可参战兵力");
     if (att.totalPersonnel <= 0) return alert("进攻方没有参战兵力");
     if (def.totalPersonnel <= 0) return alert("防御方没有参战兵力");
@@ -255,7 +255,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     if (r.error) return alert("写入失败：" + r.error.message);
     alert("已写入军事冲突并记录历史");
     setWarResult(null);
-    setWarForm({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "" });
+    setWarForm({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "", defender_city_id: "" });
     await loadAll();
     await onReload();
   }
@@ -401,9 +401,17 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                 </select>
               </label>
               <label className="field">防守方
-                <select value={warForm.defender_id} onChange={e => setWarForm({ ...warForm, defender_id: e.target.value, attacker_id: warForm.attacker_id === e.target.value ? "" : warForm.attacker_id })}>
+                <select value={warForm.defender_id} onChange={e => setWarForm({ ...warForm, defender_id: e.target.value, defender_city_id: "", attacker_id: warForm.attacker_id === e.target.value ? "" : warForm.attacker_id })}>
                   <option value="">请选择</option>
                   {countries.map(c => <option key={c.id} value={c.id}>{c.name}（科技 {c.tech_level ?? 1}）</option>)}
+                </select>
+              </label>
+              <label className="field">防守城市（守城战使用）
+                <select value={warForm.defender_city_id} onChange={e => setWarForm({ ...warForm, defender_city_id: e.target.value })}>
+                  <option value="">默认首都/第一座城市</option>
+                  {cities.filter(c => c.country_id === warForm.defender_id).map(c => (
+                    <option key={c.id} value={c.id}>{c.name}（城防 {c.fortification}）{c.is_capital ? "（首都）" : ""}</option>
+                  ))}
                 </select>
               </label>
               <label className="field">行军时间 / 距离
@@ -417,7 +425,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             </div>
             <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, cursor: "pointer" }}>
               <input type="checkbox" checked={warForm.siege} onChange={e => setWarForm({ ...warForm, siege: e.target.checked })} />
-              守城战（防守方使用首都/城市城防加成）
+              守城战（使用所选防守城市城防加成）
             </label>
             <div className="actions">
               <button className="gold" onClick={runWarSim}><Swords size={14} />开始推演</button>
