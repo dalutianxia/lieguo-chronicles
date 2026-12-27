@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Send, Plus, Users, RefreshCw } from "lucide-react";
+import { Send, Plus, Users, RefreshCw, UserPlus, Crown, ShieldCheck, Check, X } from "lucide-react";
 
 export default function CountryChat({ countryId, passcode, countries }: { countryId: string; passcode: string; countries: any[] }) {
   const [messages, setMessages] = useState<any[]>([]);
@@ -11,6 +11,7 @@ export default function CountryChat({ countryId, passcode, countries }: { countr
   const [targetGroup, setTargetGroup] = useState("");
   const [content, setContent] = useState("");
   const [groupName, setGroupName] = useState("");
+  const [invitePick, setInvitePick] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
 
@@ -61,9 +62,37 @@ export default function CountryChat({ countryId, passcode, countries }: { countr
     await load();
   }
 
-  async function joinGroup(id: string) {
-    const { error } = await supabase.rpc("country_chat_group_join", { p_country_id: countryId, p_passcode: passcode || "", p_group_id: id });
-    if (error) return alert("加入失败：" + error.message);
+  async function requestJoin(gid: string) {
+    const { error } = await supabase.rpc("country_chat_group_request_join", { p_group_id: gid, p_country_id: countryId, p_passcode: passcode || "" });
+    if (error) return alert("申请失败：" + error.message);
+    await load();
+  }
+
+  async function invite(gid: string) {
+    const target = invitePick[gid];
+    if (!target) return alert("请选择要邀请的国家");
+    const { error } = await supabase.rpc("country_chat_group_invite", { p_group_id: gid, p_inviter_country_id: countryId, p_passcode: passcode || "", p_target_country_id: target });
+    if (error) return alert("邀请失败：" + error.message);
+    setInvitePick(prev => ({ ...prev, [gid]: "" }));
+    await load();
+  }
+
+  async function setInvitePerm(gid: string, target: string, allow: boolean) {
+    const { error } = await supabase.rpc("country_chat_group_set_invite", { p_group_id: gid, p_owner_country_id: countryId, p_passcode: passcode || "", p_target_country_id: target, p_allow: allow });
+    if (error) return alert("设置失败：" + error.message);
+    await load();
+  }
+
+  async function transferOwner(gid: string, target: string) {
+    if (!confirm(`确定把群主转让给 ${nameOf(target)} 吗？`)) return;
+    const { error } = await supabase.rpc("country_chat_group_transfer_owner", { p_group_id: gid, p_owner_country_id: countryId, p_passcode: passcode || "", p_new_owner_country_id: target });
+    if (error) return alert("转让失败：" + error.message);
+    await load();
+  }
+
+  async function handleRequest(gid: string, applicant: string, approve: boolean) {
+    const { error } = await supabase.rpc("country_chat_group_handle_request", { p_group_id: gid, p_actor_country_id: countryId, p_passcode: passcode || "", p_applicant_country_id: applicant, p_approve: approve });
+    if (error) return alert("处理失败：" + error.message);
     await load();
   }
 
@@ -83,7 +112,7 @@ export default function CountryChat({ countryId, passcode, countries }: { countr
 
       {error && <div className="notice" style={{ background: "#3a1f26", color: "#f0a6ae", borderColor: "#6b3340" }}>{error}</div>}
 
-      <div style={{ maxHeight: 260, overflowY: "auto", marginBottom: 12 }}>
+      <div style={{ maxHeight: 220, overflowY: "auto", marginBottom: 12 }}>
         {messages.map(m => (
           <div className="chat-msg" key={m.id} style={{ marginBottom: 8 }}>
             <div className="chat-meta">
@@ -135,14 +164,77 @@ export default function CountryChat({ countryId, passcode, countries }: { countr
         <h2><Users size={15} /> 外交通讯群聊</h2>
         <div className="toolbar" style={{ marginTop: 8 }}>
           <input value={groupName} onChange={e => setGroupName(e.target.value)} placeholder="新群聊名称（如：东境外交联盟）" style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "8px", color: "var(--text)", minWidth: 180 }} />
-          <button type="button" className="gold" onClick={createGroup}><Plus size={14} />创建并加入</button>
+          <button type="button" className="gold" onClick={createGroup}><Plus size={14} />创建并成为群主</button>
         </div>
-        {groups.map(g => (
-          <div className="listrow" key={g.id}>
-            <span><b>{g.name}</b> <span className="hint">成员 {g.members} 国 · 创建国 {nameOf(g.creator_country_id)}</span></span>
-            {g.joined ? <span className="hint">已加入</span> : <button type="button" className="secondary" style={{ padding: "4px 8px" }} onClick={() => joinGroup(g.id)}>加入</button>}
-          </div>
-        ))}
+
+        {groups.map(g => {
+          const candidates = countries.filter(c => c.id !== countryId && !(g.members || []).some((m: any) => m.country_id === c.id));
+          return (
+            <div className="panel" key={g.id} style={{ marginTop: 12, background: "#0c1625" }}>
+              <div className="panelhead">
+                <h2 style={{ fontSize: 15 }}>{g.name} {g.is_owner && <span className="cc-rank"><Crown size={12} /> 群主</span>}</h2>
+                <span className="hint">群主：{nameOf(g.owner_country_id)} · 成员 {g.members_count} 国</span>
+              </div>
+
+              <div className="hint" style={{ marginBottom: 8 }}>
+                成员：{(g.members || []).map((m: any) => `${nameOf(m.country_id)}${m.country_id === g.owner_country_id ? "（群主）" : ""}${m.can_invite ? "（可拉人）" : ""}`).join("、") || "无"}
+              </div>
+
+              {!g.joined && (
+                <div className="actions">
+                  {g.my_request_pending ? <span className="hint">已提交申请，等待群主/授权国家审批</span> :
+                    <button type="button" className="gold" onClick={() => requestJoin(g.id)}><UserPlus size={14} />申请加入</button>}
+                </div>
+              )}
+
+              {g.joined && (g.is_owner || g.can_invite) && (
+                <div className="actions">
+                  <select value={invitePick[g.id] || ""} onChange={e => setInvitePick({ ...invitePick, [g.id]: e.target.value })} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+                    <option value="">选择邀请国家</option>
+                    {candidates.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                  <button type="button" className="gold" onClick={() => invite(g.id)}><UserPlus size={14} />邀请加入</button>
+                </div>
+              )}
+
+              {g.is_owner && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="hint" style={{ marginBottom: 6 }}>群主管理</div>
+                  {(g.members || []).map((m: any) => (
+                    <div className="listrow" key={m.country_id} style={{ padding: "6px 0" }}>
+                      <span><b>{nameOf(m.country_id)}</b> {m.country_id === g.owner_country_id ? "（群主）" : m.can_invite ? "（可拉人）" : ""}</span>
+                      {m.country_id !== g.owner_country_id && (
+                        <span className="hint" style={{ display: "flex", gap: 6 }}>
+                          <button type="button" className="secondary" style={{ padding: "3px 6px" }} onClick={() => setInvitePerm(g.id, m.country_id, !m.can_invite)}>
+                            <ShieldCheck size={12} />{m.can_invite ? "取消拉人权" : "允许拉人"}
+                          </button>
+                          <button type="button" className="secondary" style={{ padding: "3px 6px" }} onClick={() => transferOwner(g.id, m.country_id)}>
+                            <Crown size={12} />转让群主
+                          </button>
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(g.is_owner || g.can_invite) && (g.requests || []).length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <div className="hint">待审批申请</div>
+                  {g.requests.map((r: any) => (
+                    <div className="listrow" key={r.id} style={{ padding: "6px 0" }}>
+                      <span><b>{nameOf(r.country_id)}</b> 申请加入</span>
+                      <span style={{ display: "flex", gap: 6 }}>
+                        <button type="button" className="gold" style={{ padding: "3px 8px" }} onClick={() => handleRequest(g.id, r.country_id, true)}><Check size={12} />同意</button>
+                        <button type="button" className="danger" style={{ padding: "3px 8px" }} onClick={() => handleRequest(g.id, r.country_id, false)}><X size={12} />拒绝</button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
         {!groups.length && <div className="hint">暂无群聊，可创建一个外交通讯群。</div>}
       </div>
     </div>
