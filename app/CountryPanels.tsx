@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake } from "lucide-react";
+import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake, MapPin } from "lucide-react";
 
 export default function CountryPanels({ countries, isAdmin, onReload }: { countries: any[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [selected, setSelected] = useState<any | null>(null);
@@ -13,10 +13,15 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   const [internalForm, setInternalForm] = useState({ government_details: "", economy_details: "", population_details: "", internal_notes: "" });
   const [policyForm, setPolicyForm] = useState({ title: "", category: "经济", status: "进行中", progress: 0, description: "" });
   const [relations, setRelations] = useState<any[]>([]);
+  const [cities, setCities] = useState<any[]>([]);
 
   async function loadSummary() {
-    const r = await supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status");
+    const [r, ct] = await Promise.all([
+      supabase.from("diplomatic_relations").select("country_a_id, country_b_id, relation_type, trade_status, military_status"),
+      supabase.from("cities").select("*")
+    ]);
     if (!r.error) setRelations(r.data || []);
+    if (!ct.error) setCities(ct.data || []);
   }
 
   useEffect(() => { loadSummary(); }, []);
@@ -26,6 +31,11 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
     arr.sort((a, b) => Number(b.power_score || 0) - Number(a.power_score || 0) || Number(b.gdp || 0) - Number(a.gdp || 0));
     return arr.map((c, i) => ({ ...c, rank: i + 1 }));
   }, [countries]);
+
+  function capitalOf(countryId: string) {
+    const list = cities.filter(x => x.country_id === countryId);
+    return list.find(x => x.is_capital) || list[0] || null;
+  }
 
   function summaryOf(countryId: string) {
     const rels = relations.filter(r => r.country_a_id === countryId || r.country_b_id === countryId);
@@ -142,6 +152,9 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
       <div className="country-cards">
         {ranked.map((c) => {
           const st = summaryOf(c.id);
+          const cap = capitalOf(c.id);
+          const capName = cap?.name || c.capital || "—";
+          const capFort = cap ? Number(cap.fortification || 0) : "—";
           return (
             <div className="country-card" key={c.id}>
               <div className="cc-left">
@@ -152,10 +165,12 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                   <b>{c.name}</b>
                   <span className="cc-rank"><Award size={13} /> 第 {c.rank} 名</span>
                 </div>
-                <div className="cc-sub">{c.government || "政体未设"} · 首都 {c.capital || "—"}</div>
+                <div className="cc-sub">{c.government || "政体未设"} · 首都 {capName}{cap?.is_capital ? "（首都）" : ""}</div>
                 {c.description && <div className="cc-desc">{c.description.slice(0, 60)}</div>}
                 <div className="cc-data">
                   <span>实力分 <b>{Number(c.power_score || 0).toLocaleString("zh-CN")}</b></span>
+                  <span>科技 <b>{Number(c.tech_level || 1).toFixed(1)}</b></span>
+                  <span>首都城防 <b>{capFort}</b></span>
                   <span>人口 <b>{Number(c.population || 0).toLocaleString("zh-CN")}</b></span>
                   <span>GDP <b>{Number(c.gdp || 0).toLocaleString("zh-CN")}</b></span>
                   <span>盟友/友好 <b>{st.allies}</b></span>
@@ -207,6 +222,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
             <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
               <div className="stat"><div className="stathead"><span>领导人</span></div><strong style={{ fontSize: 16 }}>{unlocked.country?.leader || "未设"}</strong></div>
               <div className="stat"><div className="stathead"><span>政府制度</span></div><strong style={{ fontSize: 16 }}>{unlocked.country?.government || "未设"}</strong></div>
+              <div className="stat"><div className="stathead"><span>科技等级</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.tech_level || 1).toFixed(1)}</strong></div>
               <div className="stat"><div className="stathead"><span>人口</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.population || 0).toLocaleString("zh-CN")}</strong></div>
               <div className="stat"><div className="stathead"><span>GDP</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}</strong></div>
               <div className="stat"><div className="stathead"><span>国库</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}</strong></div>
@@ -226,13 +242,14 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
             <div className="panel" style={{ marginTop: 14 }}>
               <h2>国家年度报告摘要</h2>
               <p style={{ margin: "6px 0", lineHeight: 1.8 }}>
-                {unlocked.country?.name} 为 {unlocked.country?.government || "未定政体"} 国家，首都 {unlocked.country?.capital || "未设"}，领导人 {unlocked.country?.leader || "未设"}。
+                {unlocked.country?.name} 为 {unlocked.country?.government || "未定政体"} 国家，首都 {capitalOf(unlocked.country?.id)?.name || unlocked.country?.capital || "未设"}，领导人 {unlocked.country?.leader || "未设"}。
                 当前人口 {Number(unlocked.country?.population || 0).toLocaleString("zh-CN")}，GDP {Number(unlocked.country?.gdp || 0).toLocaleString("zh-CN")}，国库余额 {Number(unlocked.country?.treasury || 0).toLocaleString("zh-CN")}。
                 本国军队总兵力 {unlockedPersonnel.toLocaleString("zh-CN")} 人，装备总数 {unlockedEquipTotal.toLocaleString("zh-CN")}；外交上盟友/友好 {unlockedSummary?.allies || 0} 个，敌对/冲突 {unlockedSummary?.hostile || 0} 个，贸易关系 {unlockedSummary?.trade || 0} 个。
                 当前正在推进的政策共 {unlocked.policies?.length || 0} 项。
               </p>
             </div>
-                        <div className="panel" style={{ marginTop: 14 }}>
+
+            <div className="panel" style={{ marginTop: 14 }}>
               <h2>本国城市与城防</h2>
               {(unlocked.cities || []).map((ct: any) => (
                 <div className="listrow" key={ct.id}>
@@ -257,12 +274,12 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               {!(unlocked.conflicts || []).length && <div className="hint">暂无相关军事冲突。</div>}
             </div>
 
-           <div className="panel" style={{ marginTop: 14 }}>
+            <div className="panel" style={{ marginTop: 14 }}>
               <h2>本国军队列表</h2>
               {unlockedForces.map((f: any) => (
                 <div className="listrow" key={f.id}>
                   <span><b>{f.name}</b>（{f.branch}）</span>
-                  <span className="hint">兵力 {Number(f.personnel || 0).toLocaleString("zh-CN")} · {f.status}</span>
+                  <span className="hint">兵力 {Number(f.personnel || 0).toLocaleString("zh-CN")} · 粮草 {Number(f.supply ?? 80)}% · 训练 {Number(f.training ?? 60)}% · {f.status}</span>
                 </div>
               ))}
               {!unlockedForces.length && <div className="hint">暂无军队组织记录。</div>}
@@ -289,7 +306,8 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               ))}
               {!unlockedBudgets.length && <div className="hint">暂无国防预算记录。</div>}
             </div>
-                        <div className="panel" style={{ marginTop: 14 }}>
+
+            <div className="panel" style={{ marginTop: 14 }}>
               <h2>本国条约与国际组织</h2>
               {(unlocked.agreements || []).map((a: any) => (
                 <div className="listrow" key={a.id}>
