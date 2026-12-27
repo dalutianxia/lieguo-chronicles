@@ -39,3 +39,9 @@
   .pagehead{flex-wrap:wrap;gap:10px}
 }
 .cc-desc{font-size:11px;color:#aab8c9;margin:2px 0 6px;line-height:1.4}
+.modalback{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.modal{max-height:85vh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+@media(max-width:600px){
+  .modalback{padding:12px}
+  .modal{max-height:84dvh;padding:16px}
+}
