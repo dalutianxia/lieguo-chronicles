@@ -1,10 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Shield, Plus, Trash2, Save, X } from "lucide-react";
+import { Shield, Plus, Trash2, Save, X, Swords } from "lucide-react";
 
-type CountryLite = { id: string; name: string };
-type Force = { id: string; country_id: string; branch: string; name: string; personnel: number; commander: string | null; status: string; description: string | null };
+type CountryLite = { id: string; name: string; tech_level?: number; fortification?: number; population?: number; gdp?: number; treasury?: number };
+type Force = { id: string; country_id: string; branch: string; name: string; personnel: number; commander: string | null; status: string; description: string | null; supply?: number; training?: number };
 type Equipment = { id: string; country_id: string; name: string; category: string; quantity: number; status: string; description: string | null };
 type Budget = { id: string; country_id: string; year: string; approved_budget: number; actual_spent: number; description: string | null };
 type Conflict = { id: string; name: string; status: string; start_date: string | null; end_date: string | null; attacker_id: string | null; defender_id: string | null; casualty_attacker: number; casualty_defender: number; description: string | null };
@@ -13,19 +13,29 @@ const branches = ["陆军", "海军", "空军", "海军陆战队", "边防部队
 const equipCats = ["陆军装备", "海军舰艇", "空军战机", "导弹/防空", "后勤车辆", "通信/雷达", "常规装备"];
 const conflictStatus = ["进行中", "停火", "已结束", "僵持"];
 
+const branchAtk: Record<string, number> = { "陆军": 1.0, "海军": 0.9, "空军": 1.15, "海军陆战队": 1.2, "边防部队": 0.85, "预备役": 0.7, "其他": 1.0 };
+const branchDef: Record<string, number> = { "陆军": 1.05, "海军": 1.0, "空军": 1.05, "海军陆战队": 1.0, "边防部队": 1.3, "预备役": 0.8, "其他": 1.0 };
+const marchOptions = [
+  { id: "border", label: "边境冲突（短途）", mod: 1.0, supplyMult: 1.0 },
+  { id: "expedition", label: "远征（中长途）", mod: 0.9, supplyMult: 1.3 },
+  { id: "overseas", label: "跨海 / 超远距离", mod: 0.8, supplyMult: 1.6 }
+];
+
 export default function MilitaryPanel({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [forces, setForces] = useState<Force[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
-  const [tab, setTab] = useState<"forces" | "equipment" | "budgets" | "conflicts">("forces");
+  const [tab, setTab] = useState<"forces" | "equipment" | "budgets" | "conflicts" | "war">("forces");
   const [filterCountry, setFilterCountry] = useState("");
   const [modal, setModal] = useState<"" | "force" | "equipment" | "budget" | "conflict">("");
   const [editing, setEditing] = useState<string | null>(null);
-  const [forceForm, setForceForm] = useState({ country_id: "", branch: "陆军", name: "", personnel: 0, commander: "", status: "现役", description: "" });
+  const [forceForm, setForceForm] = useState({ country_id: "", branch: "陆军", name: "", personnel: 0, commander: "", status: "现役", description: "", supply: 80, training: 60 });
   const [equipForm, setEquipForm] = useState({ country_id: "", name: "", category: "常规装备", quantity: 0, status: "可用", description: "" });
   const [budgetForm, setBudgetForm] = useState({ country_id: "", year: "本年度", approved_budget: 0, actual_spent: 0, description: "" });
   const [conflictForm, setConflictForm] = useState({ name: "", status: "进行中", start_date: "", end_date: "", attacker_id: "", defender_id: "", casualty_attacker: 0, casualty_defender: 0, description: "" });
+  const [warForm, setWarForm] = useState({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "" });
+  const [warResult, setWarResult] = useState<any | null>(null);
 
   const nameOf = (id: string | null) => id ? (countries.find(c => c.id === id)?.name || "未知国家") : "未指定";
 
@@ -55,14 +65,14 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
 
   function openForce(f?: Force) {
     setEditing(f?.id || null);
-    setForceForm(f ? { country_id: f.country_id, branch: f.branch, name: f.name, personnel: f.personnel, commander: f.commander || "", status: f.status, description: f.description || "" } : { country_id: countries[0]?.id || "", branch: "陆军", name: "", personnel: 0, commander: "", status: "现役", description: "" });
+    setForceForm(f ? { country_id: f.country_id, branch: f.branch, name: f.name, personnel: f.personnel, commander: f.commander || "", status: f.status, description: f.description || "", supply: Number(f.supply ?? 80), training: Number(f.training ?? 60) } : { country_id: countries[0]?.id || "", branch: "陆军", name: "", personnel: 0, commander: "", status: "现役", description: "", supply: 80, training: 60 });
     setModal("force");
   }
 
   async function saveForce(e: any) {
     e.preventDefault();
     if (!forceForm.country_id || !forceForm.name.trim()) return alert("请选择国家和填写部队名称");
-    const payload = { ...forceForm, personnel: Number(forceForm.personnel || 0), updated_at: new Date().toISOString() };
+    const payload = { ...forceForm, personnel: Number(forceForm.personnel || 0), supply: Math.max(0, Math.min(100, Number(forceForm.supply || 0))), training: Math.max(0, Math.min(100, Number(forceForm.training || 0))), updated_at: new Date().toISOString() };
     const res = editing ? await supabase.from("military_forces").update(payload).eq("id", editing) : await supabase.from("military_forces").insert(payload);
     if (res.error) return alert("保存失败：" + res.error.message);
     setModal(""); setEditing(null); await loadAll(); await onReload();
@@ -149,6 +159,101 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     if (r.error) alert("删除失败：" + r.error.message); else await loadAll();
   }
 
+  function calcSide(countryId: string, isAttacker: boolean, marchId: string, isSiege: boolean) {
+    const c = countries.find(x => x.id === countryId);
+    const fs = forces.filter(f => f.country_id === countryId);
+    const totalPersonnel = fs.reduce((a, f) => a + Number(f.personnel || 0), 0);
+    let branchMod = 1;
+    if (totalPersonnel > 0) {
+      const map = isAttacker ? branchAtk : branchDef;
+      branchMod = fs.reduce((a, f) => a + (Number(f.personnel || 0) / totalPersonnel) * (map[f.branch] || 1), 0);
+    }
+    const avgSupply = totalPersonnel > 0 ? fs.reduce((a, f) => a + Number(f.personnel || 0) * Number(f.supply ?? 80), 0) / totalPersonnel : 80;
+    const avgTraining = totalPersonnel > 0 ? fs.reduce((a, f) => a + Number(f.personnel || 0) * Number(f.training ?? 60), 0) / totalPersonnel : 60;
+    const equipTotal = equipment.filter(e => e.country_id === countryId).reduce((a, e) => a + Number(e.quantity || 0), 0);
+    const tech = Math.max(1, Math.min(10, Number(c?.tech_level ?? 1)));
+    const fort = Math.max(0, Math.min(100, Number(c?.fortification ?? 50)));
+    const techMod = 1 + (tech - 1) * 0.06;
+    const supplyMod = 0.6 + Math.max(0, Math.min(100, avgSupply)) / 100 * 0.4;
+    const trainMod = 0.6 + Math.max(0, Math.min(100, avgTraining)) / 100 * 0.4;
+    const equipPerCapita = totalPersonnel > 0 ? equipTotal / totalPersonnel : 0;
+    const equipMod = 1 + Math.min(0.3, equipPerCapita * 0.1);
+    const march = marchOptions.find(m => m.id === marchId) || marchOptions[0];
+    const marchMod = isAttacker ? march.mod : 1;
+    let siegeMod = 1;
+    if (isSiege) siegeMod = isAttacker ? 0.9 : (1 + fort / 100 * 0.5);
+    const power = totalPersonnel * branchMod * techMod * supplyMod * trainMod * equipMod * marchMod * siegeMod;
+    return { power, totalPersonnel, branchMod, avgSupply, avgTraining, equipTotal, tech, fort, supplyMult: march.supplyMult, marchMod };
+  }
+
+  function runWarSim() {
+    if (!warForm.attacker_id || !warForm.defender_id) return alert("请选择进攻方和防御方");
+    if (warForm.attacker_id === warForm.defender_id) return alert("进攻方和防御方不能是同一国家");
+    const att = calcSide(warForm.attacker_id, true, warForm.march, warForm.siege);
+    const def = calcSide(warForm.defender_id, false, warForm.march, warForm.siege);
+    if (att.totalPersonnel <= 0 && def.totalPersonnel <= 0) return alert("双方都没有可参战兵力");
+    if (att.totalPersonnel <= 0) return alert("进攻方没有参战兵力");
+    if (def.totalPersonnel <= 0) return alert("防御方没有参战兵力");
+
+    const ratio = att.power / Math.max(def.power, 1);
+    let outcome = "僵持";
+    if (ratio > 1.2) outcome = "进攻方胜";
+    else if (ratio < 0.83) outcome = "防守方胜";
+
+    let attCas = 0, defCas = 0, attEquipLoss = 0, defEquipLoss = 0;
+    if (outcome === "进攻方胜") {
+      attCas = Math.round(att.totalPersonnel * 0.08);
+      defCas = Math.round(def.totalPersonnel * 0.22);
+      attEquipLoss = Math.round(att.equipTotal * 0.05);
+      defEquipLoss = Math.round(def.equipTotal * 0.12);
+    } else if (outcome === "防守方胜") {
+      attCas = Math.round(att.totalPersonnel * 0.24);
+      defCas = Math.round(def.totalPersonnel * 0.08);
+      attEquipLoss = Math.round(att.equipTotal * 0.12);
+      defEquipLoss = Math.round(def.equipTotal * 0.05);
+    } else {
+      attCas = Math.round(att.totalPersonnel * 0.12);
+      defCas = Math.round(def.totalPersonnel * 0.12);
+      attEquipLoss = Math.round(att.equipTotal * 0.08);
+      defEquipLoss = Math.round(def.equipTotal * 0.08);
+    }
+    const march = marchOptions.find(m => m.id === warForm.march) || marchOptions[0];
+    const attSupplyCost = Math.round(att.totalPersonnel * 0.03 * march.supplyMult);
+    const defSupplyCost = Math.round(def.totalPersonnel * 0.02 * march.supplyMult);
+
+    setWarResult({ att, def, ratio, outcome, attCas, defCas, attEquipLoss, defEquipLoss, attSupplyCost, defSupplyCost, march });
+  }
+
+  async function commitWar() {
+    if (!warResult) return;
+    if (!confirm("确认将这次推演结果写入“军事冲突”并自动记录历史吗？")) return;
+    const attName = nameOf(warForm.attacker_id);
+    const defName = nameOf(warForm.defender_id);
+    const name = warForm.name.trim() || `${attName} 对 ${defName} 军事推演`;
+    const status = warResult.outcome === "僵持" ? "僵持" : "已结束";
+    const desc = `推演结果：${warResult.outcome}｜进攻方 ${attName} 战力 ${Math.round(warResult.att.power)}，防守方 ${defName} 战力 ${Math.round(warResult.def.power)}；预计伤亡 攻 ${warResult.attCas} / 守 ${warResult.defCas}；装备损耗 攻 ${warResult.attEquipLoss} / 守 ${warResult.defEquipLoss}；粮草消耗 攻 ${warResult.attSupplyCost} / 守 ${warResult.defSupplyCost}；行军：${warResult.march.label}；${warForm.siege ? "守城加成已计入" : "野战"}。`;
+    const today = new Date().toISOString().slice(0, 10);
+    const payload = {
+      name,
+      status,
+      start_date: today,
+      end_date: status === "已结束" ? today : null,
+      attacker_id: warForm.attacker_id,
+      defender_id: warForm.defender_id,
+      casualty_attacker: warResult.attCas,
+      casualty_defender: warResult.defCas,
+      description: desc,
+      updated_at: new Date().toISOString()
+    };
+    const r = await supabase.from("military_conflicts").insert(payload);
+    if (r.error) return alert("写入失败：" + r.error.message);
+    alert("已写入军事冲突并记录历史");
+    setWarResult(null);
+    setWarForm({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "" });
+    await loadAll();
+    await onReload();
+  }
+
   const money = (n: any) => Number(n || 0).toLocaleString("zh-CN");
 
   if (!isAdmin) {
@@ -163,7 +268,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
       <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
         <div className="stat"><div className="stathead"><span>总兵力</span><Shield size={15} /></div><strong>{money(stats.totalPersonnel)}</strong><small>各军种人数合计</small></div>
         <div className="stat"><div className="stathead"><span>装备总数</span></div><strong>{money(stats.totalEquip)}</strong><small>装备档案数量汇总</small></div>
-        <div className="stat"><div className="stathead"><span>军事冲突</span></div><strong>{money(stats.activeConflicts)}/{money(stats.totalConflicts)}</strong><small>进行中 / 总数</small></div>
+        <div className="stat"><div className="stathead"><span>军事冲突</span></div><strong>{money(stats.activeConflicts)}/{money(stats.totalConflicts)}</strong><small>进行中/僵持 vs 总数</small></div>
         <div className="stat"><div className="stathead"><span>批准国防预算</span></div><strong>{money(stats.totalApproved)}</strong><small>年度预算合计</small></div>
       </div>
 
@@ -175,10 +280,13 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <button className={tab === "equipment" ? "gold" : "secondary"} onClick={() => setTab("equipment")}>装备档案</button>
             <button className={tab === "budgets" ? "gold" : "secondary"} onClick={() => setTab("budgets")}>国防预算</button>
             <button className={tab === "conflicts" ? "gold" : "secondary"} onClick={() => setTab("conflicts")}>军事冲突</button>
-            <select value={filterCountry} onChange={e => setFilterCountry(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
-              <option value="">全部国家</option>
-              {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
+            <button className={tab === "war" ? "gold" : "secondary"} onClick={() => setTab("war")}><Swords size={14} />战争推演</button>
+            {tab !== "war" && (
+              <select value={filterCountry} onChange={e => setFilterCountry(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+                <option value="">全部国家</option>
+                {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
             {isAdmin && tab === "forces" && <button className="gold" onClick={() => openForce()}><Plus size={14} />新增部队</button>}
             {isAdmin && tab === "equipment" && <button className="gold" onClick={() => openEquip()}><Plus size={14} />新增装备</button>}
             {isAdmin && tab === "budgets" && <button className="gold" onClick={() => openBudget()}><Plus size={14} />新增预算</button>}
@@ -189,7 +297,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
         {tab === "forces" && (
           <div className="tablewrap">
             <table>
-              <thead><tr><th>国家</th><th>军种</th><th>部队名称</th><th>兵力</th><th>指挥官</th><th>状态</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
+              <thead><tr><th>国家</th><th>军种</th><th>部队名称</th><th>兵力</th><th>粮草</th><th>训练</th><th>指挥官</th><th>状态</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
                 {forces.filter(f => !filterCountry || f.country_id === filterCountry).map(f => (
                   <tr key={f.id}>
@@ -197,9 +305,11 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     <td>{f.branch}</td>
                     <td>{f.name}</td>
                     <td>{money(f.personnel)}</td>
+                    <td>{Number(f.supply ?? 80)}%</td>
+                    <td>{Number(f.training ?? 60)}%</td>
                     <td>{f.commander || "—"}</td>
                     <td>{f.status}</td>
-                    <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{f.description || "—"}</td>
+                    <td style={{ maxWidth: 220, whiteSpace: "normal" }}>{f.description || "—"}</td>
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openForce(f)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteForce(f.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
@@ -221,7 +331,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     <td>{x.category}</td>
                     <td>{money(x.quantity)}</td>
                     <td>{x.status}</td>
-                    <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{x.description || "—"}</td>
+                    <td style={{ maxWidth: 220, whiteSpace: "normal" }}>{x.description || "—"}</td>
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openEquip(x)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteEquip(x.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
@@ -242,7 +352,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     <td>{b.year}</td>
                     <td>{money(b.approved_budget)}</td>
                     <td>{money(b.actual_spent)}</td>
-                    <td style={{ maxWidth: 260, whiteSpace: "normal" }}>{b.description || "—"}</td>
+                    <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{b.description || "—"}</td>
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openBudget(b)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteBudget(b.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
@@ -265,13 +375,67 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     <td>{c.status}</td>
                     <td>{c.start_date || "—"} ~ {c.end_date || "—"}</td>
                     <td>{money(c.casualty_attacker)} / {money(c.casualty_defender)}</td>
-                    <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{c.description || "—"}</td>
+                    <td style={{ maxWidth: 220, whiteSpace: "normal" }}>{c.description || "—"}</td>
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openConflict(c)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteConflict(c.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
               </tbody>
             </table>
             {!conflicts.length && <div className="empty"><Shield size={26} /><span>暂无军事冲突记录</span></div>}
+          </div>
+        )}
+
+        {tab === "war" && (
+          <div>
+            <div className="formgrid" style={{ marginTop: 8 }}>
+              <label className="field">进攻方
+                <select value={warForm.attacker_id} onChange={e => setWarForm({ ...warForm, attacker_id: e.target.value, defender_id: warForm.defender_id === e.target.value ? "" : warForm.defender_id })}>
+                  <option value="">请选择</option>
+                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}（科技 {(c.tech_level ?? 1).toFixed?.(1) ?? c.tech_level ?? 1}，城防 {c.fortification ?? 50}）</option>)}
+                </select>
+              </label>
+              <label className="field">防守方
+                <select value={warForm.defender_id} onChange={e => setWarForm({ ...warForm, defender_id: e.target.value, attacker_id: warForm.attacker_id === e.target.value ? "" : warForm.attacker_id })}>
+                  <option value="">请选择</option>
+                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}（科技 {(c.tech_level ?? 1).toFixed?.(1) ?? c.tech_level ?? 1}，城防 {c.fortification ?? 50}）</option>)}
+                </select>
+              </label>
+              <label className="field">行军时间 / 距离
+                <select value={warForm.march} onChange={e => setWarForm({ ...warForm, march: e.target.value })}>
+                  {marchOptions.map(m => <option key={m.id} value={m.id}>{m.label}</option>)}
+                </select>
+              </label>
+              <label className="field">推演名称（可选）
+                <input value={warForm.name} onChange={e => setWarForm({ ...warForm, name: e.target.value })} placeholder="例如：南境战役推演" />
+              </label>
+            </div>
+            <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, cursor: "pointer" }}>
+              <input type="checkbox" checked={warForm.siege} onChange={e => setWarForm({ ...warForm, siege: e.target.checked })} />
+              守城战（计算防守方城墙坚固度加成）
+            </label>
+            <div className="actions">
+              <button className="gold" onClick={runWarSim}><Swords size={14} />开始推演</button>
+            </div>
+
+            {warResult && (
+              <div className="panel" style={{ marginTop: 16, background: "#0c1625" }}>
+                <h2>推演结果：{warResult.outcome}</h2>
+                <p className="hint">战力比：{warResult.ratio.toFixed(2)} · 行军：{warResult.march.label} · {warForm.siege ? "守城战（已计入城防）" : "野战"}</p>
+                <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
+                  <div className="stat"><div className="stathead"><span>进攻方战力</span></div><strong>{money(Math.round(warResult.att.power))}</strong><small>{nameOf(warForm.attacker_id)} · 兵力 {money(warResult.att.totalPersonnel)} · 科技 {warResult.att.tech.toFixed ? warResult.att.tech.toFixed(1) : warResult.att.tech}</small></div>
+                  <div className="stat"><div className="stathead"><span>防守方战力</span></div><strong>{money(Math.round(warResult.def.power))}</strong><small>{nameOf(warForm.defender_id)} · 兵力 {money(warResult.def.totalPersonnel)} · 科技 {warResult.def.tech.toFixed ? warResult.def.tech.toFixed(1) : warResult.def.tech}</small></div>
+                  <div className="stat"><div className="stathead"><span>预计伤亡（攻 / 守）</span></div><strong>{money(warResult.attCas)} / {money(warResult.defCas)}</strong><small>按战力比推算</small></div>
+                  <div className="stat"><div className="stathead"><span>装备损耗（攻 / 守）</span></div><strong>{money(warResult.attEquipLoss)} / {money(warResult.defEquipLoss)}</strong><small>按双方装备总量</small></div>
+                  <div className="stat"><div className="stathead"><span>粮草消耗（攻 / 守，相对值）</span></div><strong>{money(warResult.attSupplyCost)} / {money(warResult.defSupplyCost)}</strong><small>受行军距离与兵力影响</small></div>
+                  <div className="stat"><div className="stathead"><span>双方粮草 / 训练</span></div><strong style={{ fontSize: 14 }}>{warResult.att.avgSupply.toFixed? warResult.att.avgSupply.toFixed(0) : warResult.att.avgSupply}% / {warResult.def.avgSupply.toFixed? warResult.def.avgSupply.toFixed(0) : warResult.def.avgSupply}%</strong><small>训练 {warResult.att.avgTraining.toFixed? warResult.att.avgTraining.toFixed(0) : warResult.att.avgTraining}% / {warResult.def.avgTraining.toFixed? warResult.def.avgTraining.toFixed(0) : warResult.def.avgTraining}%</small></div>
+                </div>
+                <div className="actions">
+                  <button className="gold" onClick={commitWar}><Save size={14} />确认写入军事冲突并记录历史</button>
+                  <button className="secondary" onClick={() => setWarResult(null)}>放弃</button>
+                </div>
+                <p className="hint" style={{ marginTop: 8 }}>推演不会自动扣国家兵力、国库或装备；确认后只写入“军事冲突”和“历史事件”，数值调整需管理员手动维护。</p>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -285,6 +449,8 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
               <label className="field">军种<select value={forceForm.branch} onChange={e => setForceForm({ ...forceForm, branch: e.target.value })}>{branches.map(b => <option key={b} value={b}>{b}</option>)}</select></label>
               <label className="field">部队名称<input required value={forceForm.name} onChange={e => setForceForm({ ...forceForm, name: e.target.value })} /></label>
               <label className="field">兵力<input type="number" value={forceForm.personnel} onChange={e => setForceForm({ ...forceForm, personnel: e.target.value as any })} /></label>
+              <label className="field">粮草充足度 %<input type="number" min={0} max={100} value={forceForm.supply} onChange={e => setForceForm({ ...forceForm, supply: e.target.value as any })} /></label>
+              <label className="field">训练水平 %<input type="number" min={0} max={100} value={forceForm.training} onChange={e => setForceForm({ ...forceForm, training: e.target.value as any })} /></label>
               <label className="field">指挥官<input value={forceForm.commander} onChange={e => setForceForm({ ...forceForm, commander: e.target.value })} /></label>
               <label className="field">状态<input value={forceForm.status} onChange={e => setForceForm({ ...forceForm, status: e.target.value })} /></label>
             </div>
