@@ -232,8 +232,32 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                 当前正在推进的政策共 {unlocked.policies?.length || 0} 项。
               </p>
             </div>
+                        <div className="panel" style={{ marginTop: 14 }}>
+              <h2>本国城市与城防</h2>
+              {(unlocked.cities || []).map((ct: any) => (
+                <div className="listrow" key={ct.id}>
+                  <span>
+                    <b>{ct.name}</b>{ct.is_capital && <span className="cc-rank" style={{ marginLeft: 6 }}>（首都）</span>}
+                    <span className="hint" style={{ marginLeft: 8 }}>{ct.level}</span>
+                  </span>
+                  <span className="hint">城防 {Number(ct.fortification || 0)} · 人口 {Number(ct.population || 0).toLocaleString("zh-CN")}</span>
+                </div>
+              ))}
+              {!(unlocked.cities || []).length && <div className="hint">尚未建立城市。</div>}
+            </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
+              <h2>本国相关军事冲突</h2>
+              {(unlocked.conflicts || []).map((mc: any) => (
+                <div className="listrow" key={mc.id}>
+                  <span><b>{mc.name}</b>（{mc.status}）</span>
+                  <span className="hint">伤亡：{Number(mc.casualty_attacker || 0).toLocaleString("zh-CN")} / {Number(mc.casualty_defender || 0).toLocaleString("zh-CN")}</span>
+                </div>
+              ))}
+              {!(unlocked.conflicts || []).length && <div className="hint">暂无相关军事冲突。</div>}
+            </div>
+
+           <div className="panel" style={{ marginTop: 14 }}>
               <h2>本国军队列表</h2>
               {unlockedForces.map((f: any) => (
                 <div className="listrow" key={f.id}>
