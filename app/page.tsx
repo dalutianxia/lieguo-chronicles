@@ -583,6 +583,11 @@ export default function Home() {
             <p className="hint">当前身份：{isAdmin ? "管理员" : "访客只读"} {sessionEmail && " · " + sessionEmail}</p>
             {!isAdmin && <button className="gold" onClick={() => setShowLogin(true)}>管理员登录</button>}
             <p className="hint">管理员账号需在 Supabase Authentication 创建，并在 profiles 表中设置 role = admin。</p>
+<p className="hint" style={{ marginTop: 12 }}>
+  <a href="https://official-site-mauve-two.vercel.app" target="_blank" rel="noopener" style={{ color: "var(--gold2)" }}>
+    访问《大陆天下》官方网站 →
+  </a>
+</p>
           </div>
           <div className="panel">
             <h2>数据备份与部署</h2>
