@@ -58,8 +58,7 @@ export default function Home() {
   const [eventForm, setEventForm] = useState({ event_date: "", title: "", body: "", country_id: "" });
   const [historyFilter, setHistoryFilter] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
-  const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0, forces: 0 });
-  const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0 });
+  const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0,});      const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0, cities: 0, agreements: 0, conflicts: 0 }); useState({ total: 0, friendly: 0, hostile: 0 });
 
   async function load() {
     const { data: auth } = await supabase.auth.getSession();
