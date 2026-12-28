@@ -45,3 +45,4 @@
   .modalback{padding:12px}
   .modal{max-height:84dvh;padding:16px}
 }
+.field input[type="checkbox"]{width:16px!important;height:16px!important;padding:0!important;margin:0!important;flex:none;display:inline-block!important}
