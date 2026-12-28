@@ -391,6 +391,9 @@ export default function Home() {
                 <Stat label="装备总数" value={money(worldDefense.equipment)} note="各国装备档案合计" icon={<Shield />} />
               </>}
               <Stat label="外交关系" value={money(worldDiplomacy.total)} note="已记录双边关系" icon={<Handshake />} />
+              <Stat label="城市总数" value={money(worldDiplomacy.cities)} note="全国城市档案" icon={<MapPin />} />
+<Stat label="条约/组织" value={money(worldDiplomacy.agreements)} note="已签署或加入" icon={<ScrollText />} />
+<Stat label="军事冲突" value={money(worldDiplomacy.conflicts)} note="已记录冲突" icon={<Shield />} />
               <Stat label="盟友 / 友好" value={money(worldDiplomacy.friendly)} note={`敌对/冲突 ${worldDiplomacy.hostile}`} icon={<Handshake />} />
             </div>
             {!isAdmin && <p className="hint" style={{ margin: "10px 0 0" }}>军队总兵力与装备总数仅管理员可见；各国军力由本国领导人从“国家面板”输入通行码查看。</p>}
