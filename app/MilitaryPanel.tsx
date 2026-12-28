@@ -194,7 +194,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     else { alert("时代规则已保存"); setWarRules(warRulesForm); }
   }
 
-  function calcSide(countryId: string, isAttacker: boolean, marchId: string, isSiege: boolean, cityId: string | undefined, forceIds: string[]) {
+  function calcSide(countryId: string, isAttacker: boolean, marchId: string, isSiege: boolean, cityId: string | undefined, forceIds: string[]): any {
     const c = countries.find(x => x.id === countryId);
     const selected = forces.filter(f => f.country_id === countryId && forceIds.includes(f.id));
     const allowed = new Set(warRules.allowed_branches || []);
