@@ -115,7 +115,7 @@ export default function Home() {
   ...prev,
         total: dr.data.length,
         friendly: dr.data.filter((x: any) => ["盟友", "友好"].includes(x.relation_type) || ["军事同盟", "共同防御"].includes(x.military_status)).length,
-        hostile: dr.data.filter((x: any) => ["敌对", "紧张", "交战"].includes(x.relation_type) || ["军事冲突", "边境对峙"].includes(x.military_status)).
+        hostile: dr.data.filter((x: any) => ["敌对", "紧张", "交战"].includes(x.relation_type) || ["军事冲突", "边境对峙"].includes(x.military_status)).length
            }));
     }
 
