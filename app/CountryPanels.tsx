@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Flag, Lock, X, Save, Plus, Trash2, Award, Shield, Handshake } from "lucide-react";
+import CountryChat from "./CountryChat";
 
 export default function CountryPanels({ countries, isAdmin, onReload }: { countries: any[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [selected, setSelected] = useState<any | null>(null);
@@ -114,7 +115,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   }
 
   async function saveLeader() {
-    if (!unlocked?.country?.id) return;
+    if (!isAdmin || !unlocked?.country?.id) return;
     const { error } = await supabase.rpc("country_update_leader", {
       p_country_id: unlocked.country.id,
       p_passcode: unlockCode || "",
@@ -125,7 +126,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   }
 
   async function savePassport() {
-    if (!unlocked?.country?.id) return;
+    if (!isAdmin || !unlocked?.country?.id) return;
     const code = newPass.trim();
     if (code.length < 4) return alert("通行码至少 4 位");
     const { error } = await supabase.rpc("admin_set_country_passport", { p_country_id: unlocked.country.id, p_passcode: code });
@@ -134,7 +135,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   }
 
   async function saveInternal() {
-    if (!unlocked?.country?.id) return;
+    if (!isAdmin || !unlocked?.country?.id) return;
     const { error } = await supabase.rpc("country_internal_save", {
       p_country_id: unlocked.country.id,
       p_passcode: unlockCode || "",
@@ -149,7 +150,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
 
   async function addPolicy(e: any) {
     e.preventDefault();
-    if (!unlocked?.country?.id || !policyForm.title.trim()) return;
+    if (!isAdmin || !unlocked?.country?.id || !policyForm.title.trim()) return;
     const { error } = await supabase.rpc("country_policy_add", {
       p_country_id: unlocked.country.id,
       p_passcode: unlockCode || "",
@@ -167,7 +168,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
   }
 
   async function deletePolicy(id: string) {
-    if (!unlocked?.country?.id || !confirm("确定删除这项政策吗？")) return;
+    if (!isAdmin || !unlocked?.country?.id || !confirm("确定删除这项政策吗？")) return;
     const { error } = await supabase.rpc("country_policy_delete", {
       p_policy_id: id,
       p_country_id: unlocked.country.id,
@@ -233,7 +234,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
               <h2>进入 {selected.name} 内部面板</h2>
               <button className="textbtn" onClick={() => setSelected(null)}><X size={16} /></button>
             </div>
-            <p className="hint">请输入该国专属通行码。未获授权无法查看或编辑内部资料与本国军力。</p>
+            <p className="hint">请输入该国专属通行码。未获授权无法查看内部资料与本国军力。</p>
             <label className="field">国家通行码
               <input type="password" value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="请输入通行码" />
             </label>
@@ -261,11 +262,15 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
 
             <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
               <div className="stat">
-                <div className="stathead"><span>领导人（可编辑）</span></div>
-                <div style={{ display: "flex", gap: 6 }}>
-                  <input value={leaderValue} onChange={e => setLeaderValue(e.target.value)} style={{ width: "100%", background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "6px", color: "var(--text)" }} />
-                  <button type="button" className="gold" style={{ padding: "6px 8px" }} onClick={saveLeader}><Save size={13} /></button>
-                </div>
+                <div className="stathead"><span>领导人{isAdmin ? "（可编辑）" : ""}</span></div>
+                {isAdmin ? (
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <input value={leaderValue} onChange={e => setLeaderValue(e.target.value)} style={{ width: "100%", background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "6px", color: "var(--text)" }} />
+                    <button type="button" className="gold" style={{ padding: "6px 8px" }} onClick={saveLeader}><Save size={13} /></button>
+                  </div>
+                ) : (
+                  <strong style={{ fontSize: 16 }}>{unlocked.country?.leader || "未设"}</strong>
+                )}
               </div>
               <div className="stat"><div className="stathead"><span>政府制度</span></div><strong style={{ fontSize: 16 }}>{unlocked.country?.government || "未设"}</strong></div>
               <div className="stat"><div className="stathead"><span>科技等级</span></div><strong style={{ fontSize: 18 }}>{Number(unlocked.country?.tech_level || 1).toFixed(1)}</strong></div>
@@ -399,18 +404,31 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
             </div>
 
             <div className="panel" style={{ marginTop: 14 }}>
-              <h2>内部资料（本国可编辑）</h2>
-              <label className="field">政府详情<textarea rows={2} value={internalForm.government_details} onChange={e => setInternalForm({ ...internalForm, government_details: e.target.value })} /></label>
-              <label className="field">经济详情<textarea rows={2} value={internalForm.economy_details} onChange={e => setInternalForm({ ...internalForm, economy_details: e.target.value })} /></label>
-              <label className="field">人口详情<textarea rows={2} value={internalForm.population_details} onChange={e => setInternalForm({ ...internalForm, population_details: e.target.value })} /></label>
-              <label className="field">内部备注<textarea rows={2} value={internalForm.internal_notes} onChange={e => setInternalForm({ ...internalForm, internal_notes: e.target.value })} /></label>
-              <div className="actions"><button className="gold" onClick={saveInternal}><Save size={14} />保存内部资料</button></div>
+              <h2>内部资料</h2>
+              {!isAdmin && (
+                <>
+                  {unlocked.internal?.government_details && <p><b>政府详情：</b>{unlocked.internal.government_details}</p>}
+                  {unlocked.internal?.economy_details && <p><b>经济详情：</b>{unlocked.internal.economy_details}</p>}
+                  {unlocked.internal?.population_details && <p><b>人口详情：</b>{unlocked.internal.population_details}</p>}
+                  {unlocked.internal?.internal_notes && <p><b>内部备注：</b>{unlocked.internal.internal_notes}</p>}
+                  {!unlocked.internal && <p className="hint">管理员尚未填写内部扩展资料。</p>}
+                </>
+              )}
+              {isAdmin && (
+                <>
+                  <label className="field">政府详情<textarea rows={2} value={internalForm.government_details} onChange={e => setInternalForm({ ...internalForm, government_details: e.target.value })} /></label>
+                  <label className="field">经济详情<textarea rows={2} value={internalForm.economy_details} onChange={e => setInternalForm({ ...internalForm, economy_details: e.target.value })} /></label>
+                  <label className="field">人口详情<textarea rows={2} value={internalForm.population_details} onChange={e => setInternalForm({ ...internalForm, population_details: e.target.value })} /></label>
+                  <label className="field">内部备注<textarea rows={2} value={internalForm.internal_notes} onChange={e => setInternalForm({ ...internalForm, internal_notes: e.target.value })} /></label>
+                  <div className="actions"><button className="gold" onClick={saveInternal}><Save size={14} />保存内部资料</button></div>
+                </>
+              )}
             </div>
 
             {isAdmin && (
               <div className="panel" style={{ marginTop: 14 }}>
                 <h2>设置/重置国家通行码（仅管理员）</h2>
-                <p className="hint">访客或本国领导人输入这个通行码后，才能进入该国内部面板。</p>
+                <p className="hint">通行码只用于观看本国面板和使用外交通讯，不能编辑任何资料。</p>
                 <div className="actions">
                   <input type="text" value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="输入新通行码（至少4位）" style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "8px", color: "var(--text)" }} />
                   <button className="gold" onClick={savePassport}><Lock size={14} />保存通行码</button>
@@ -419,7 +437,7 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
             )}
 
             <div className="panel" style={{ marginTop: 14 }}>
-              <h2>政策列表与进度（本国可编辑）</h2>
+              <h2>政策列表与进度</h2>
               {unlocked.policies?.map((p: any) => (
                 <div className="listrow" key={p.id} style={{ alignItems: "flex-start", gap: 10 }}>
                   <div style={{ flex: 1 }}>
@@ -429,21 +447,25 @@ export default function CountryPanels({ countries, isAdmin, onReload }: { countr
                     </div>
                     <div className="hint">进度 {p.progress || 0}% {p.description ? "· " + p.description : ""}</div>
                   </div>
-                  <button className="danger" style={{ padding: "4px 8px" }} onClick={() => deletePolicy(p.id)}><Trash2 size={13} /></button>
+                  {isAdmin && <button className="danger" style={{ padding: "4px 8px" }} onClick={() => deletePolicy(p.id)}><Trash2 size={13} /></button>}
                 </div>
               ))}
               {!unlocked.policies?.length && <div className="hint">暂无政策。</div>}
-              <form onSubmit={addPolicy} style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
-                <div className="formgrid">
-                  <label className="field">政策名称<input required value={policyForm.title} onChange={e => setPolicyForm({ ...policyForm, title: e.target.value })} /></label>
-                  <label className="field">类别<input value={policyForm.category} onChange={e => setPolicyForm({ ...policyForm, category: e.target.value })} /></label>
-                  <label className="field">状态<input value={policyForm.status} onChange={e => setPolicyForm({ ...policyForm, status: e.target.value })} /></label>
-                  <label className="field">进度 %<input type="number" min={0} max={100} value={policyForm.progress} onChange={e => setPolicyForm({ ...policyForm, progress: e.target.value as any })} /></label>
-                </div>
-                <label className="field">说明<input value={policyForm.description} onChange={e => setPolicyForm({ ...policyForm, description: e.target.value })} /></label>
-                <button className="gold" style={{ marginTop: 8 }}><Plus size={14} />添加政策</button>
-              </form>
+              {isAdmin && (
+                <form onSubmit={addPolicy} style={{ marginTop: 12, borderTop: "1px solid var(--line)", paddingTop: 12 }}>
+                  <div className="formgrid">
+                    <label className="field">政策名称<input required value={policyForm.title} onChange={e => setPolicyForm({ ...policyForm, title: e.target.value })} /></label>
+                    <label className="field">类别<input value={policyForm.category} onChange={e => setPolicyForm({ ...policyForm, category: e.target.value })} /></label>
+                    <label className="field">状态<input value={policyForm.status} onChange={e => setPolicyForm({ ...policyForm, status: e.target.value })} /></label>
+                    <label className="field">进度 %<input type="number" min={0} max={100} value={policyForm.progress} onChange={e => setPolicyForm({ ...policyForm, progress: e.target.value as any })} /></label>
+                  </div>
+                  <label className="field">说明<input value={policyForm.description} onChange={e => setPolicyForm({ ...policyForm, description: e.target.value })} /></label>
+                  <button className="gold" style={{ marginTop: 8 }}><Plus size={14} />添加政策</button>
+                </form>
+              )}
             </div>
+
+            <CountryChat countryId={unlocked.country.id} passcode={unlockCode} countries={countries} />
           </div>
         </div>
       )}
