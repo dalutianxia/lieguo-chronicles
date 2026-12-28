@@ -240,7 +240,10 @@ export default function Home() {
     else { await load(); setNotice("国家区域已删除"); }
   }
 
-  async function exportBackup() {
+    async function exportBackup() {
+    const pwd = window.prompt("请输入备份密码：");
+    if (pwd === null) return;
+    if (pwd !== "Lieguo3039") { alert("密码错误，无法导出备份"); return; }
     try {
          const [c, e, t, m, p, f, q, b, d, wp, ct, ag, mc] = await Promise.all([
         supabase.from("countries").select("*"),
