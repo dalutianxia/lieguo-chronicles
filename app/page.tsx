@@ -26,7 +26,7 @@ const blank = {
 
 const nav = [
   ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2],
- ["map", "世界地图", Map], ["cities", "城市系统", MapPin], ["divisions", "郡县行政区划", Landmark],
+  ["map", "世界地图", Map], ["cities", "城市系统", MapPin], ["divisions", "郡县行政区划", Landmark],
   ["economy", "财政经济", Coins], ["society", "人口社会", Users], ["military", "军事国防", Shield],
   ["diplomacy", "外交中心", Handshake], ["history", "历史档案", ScrollText], ["settings", "系统设置", Settings]
 ] as const;
@@ -59,8 +59,8 @@ export default function Home() {
   const [eventForm, setEventForm] = useState({ event_date: "", title: "", body: "", country_id: "" });
   const [historyFilter, setHistoryFilter] = useState("");
   const [mobileNav, setMobileNav] = useState(false);
-  const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0,forces: 0});     
-  const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0, cities: 0, agreements: 0, conflicts: 0 }); useState({ total: 0, friendly: 0, hostile: 0 });
+  const [worldDefense, setWorldDefense] = useState({ personnel: 0, equipment: 0, forces: 0 });
+  const [worldDiplomacy, setWorldDiplomacy] = useState({ total: 0, friendly: 0, hostile: 0, cities: 0, agreements: 0, conflicts: 0 });
 
   async function load() {
     const { data: auth } = await supabase.auth.getSession();
@@ -110,14 +110,23 @@ export default function Home() {
       setWorldDefense({ personnel: 0, equipment: 0, forces: 0 });
     }
 
-    const dr = await supabase.from("diplomatic_relations").select("relation_type, military_status");
+    const [dr, ct, ag, mc] = await Promise.all([
+      supabase.from("diplomatic_relations").select("relation_type, military_status"),
+      supabase.from("cities").select("id", { count: "exact", head: true }),
+      supabase.from("diplomatic_agreements").select("id", { count: "exact", head: true }),
+      supabase.from("military_conflicts").select("id", { count: "exact", head: true })
+    ]);
+
     if (!dr.error && dr.data) {
       setWorldDiplomacy(prev => ({
-  ...prev,
+        ...prev,
         total: dr.data.length,
         friendly: dr.data.filter((x: any) => ["盟友", "友好"].includes(x.relation_type) || ["军事同盟", "共同防御"].includes(x.military_status)).length,
-        hostile: dr.data.filter((x: any) => ["敌对", "紧张", "交战"].includes(x.relation_type) || ["军事冲突", "边境对峙"].includes(x.military_status)).length
-           }));
+        hostile: dr.data.filter((x: any) => ["敌对", "紧张", "交战"].includes(x.relation_type) || ["军事冲突", "边境对峙"].includes(x.military_status)).length,
+        cities: ct.count || 0,
+        agreements: ag.count || 0,
+        conflicts: mc.count || 0
+      }));
     }
 
     setNotice(user ? (admin ? "管理员工作区" : "访客浏览模式") : "访客浏览模式");
@@ -242,12 +251,12 @@ export default function Home() {
     else { await load(); setNotice("国家区域已删除"); }
   }
 
-    async function exportBackup() {
+  async function exportBackup() {
     const pwd = window.prompt("请输入备份密码：");
     if (pwd === null) return;
     if (pwd !== "Lieguo3039") { alert("密码错误，无法导出备份"); return; }
     try {
-         const [c, e, t, m, p, f, q, b, d, wp, ct, ag, mc] = await Promise.all([
+      const [c, e, t, m, p, f, q, b, d, wp, ct, ag, mc] = await Promise.all([
         supabase.from("countries").select("*"),
         supabase.from("history_events").select("*"),
         supabase.from("territories").select("*"),
@@ -359,7 +368,7 @@ export default function Home() {
     <div className="layout">
       <aside className={mobileNav ? "open" : ""}>
         <div className="navlabel">世界管理</div>
-          {nav.filter(([id]) => id !== "history" || isAdmin).map(([id, label, Icon]) => ( (
+        {nav.filter(([id]) => id !== "history" || isAdmin).map(([id, label, Icon]) => (
           <button key={id} className={page === id ? "navitem active" : "navitem"} onClick={() => { setPage(id); setMobileNav(false); }}>
             <Icon size={17} />{label}
           </button>
@@ -394,8 +403,8 @@ export default function Home() {
               </>}
               <Stat label="外交关系" value={money(worldDiplomacy.total)} note="已记录双边关系" icon={<Handshake />} />
               <Stat label="城市总数" value={money(worldDiplomacy.cities)} note="全国城市档案" icon={<MapPin />} />
-<Stat label="条约/组织" value={money(worldDiplomacy.agreements)} note="已签署或加入" icon={<ScrollText />} />
-<Stat label="军事冲突" value={money(worldDiplomacy.conflicts)} note="已记录冲突" icon={<Shield />} />
+              <Stat label="条约/组织" value={money(worldDiplomacy.agreements)} note="已签署或加入" icon={<ScrollText />} />
+              <Stat label="军事冲突" value={money(worldDiplomacy.conflicts)} note="已记录冲突" icon={<Shield />} />
               <Stat label="盟友 / 友好" value={money(worldDiplomacy.friendly)} note={`敌对/冲突 ${worldDiplomacy.hostile}`} icon={<Handshake />} />
             </div>
             {!isAdmin && <p className="hint" style={{ margin: "10px 0 0" }}>军队总兵力与装备总数仅管理员可见；各国军力由本国领导人从“国家面板”输入通行码查看。</p>}
@@ -406,7 +415,7 @@ export default function Home() {
               <div className="panelhead"><h2>国家名录</h2><button className="textbtn" onClick={() => setPage("countries")}>查看全部 →</button></div>
               <CountryTable rows={countries.slice(0, 7)} onSelect={c => { setSelected(c); setPage("countries"); }} money={money} />
             </div>
-                      {isAdmin && (
+            {isAdmin && (
               <div className="panel">
                 <div className="panelhead"><h2>最近历史</h2><button className="textbtn" onClick={() => setPage("history")}>完整档案 →</button></div>
                 {events.slice(0, 5).map(e => (
@@ -574,8 +583,8 @@ export default function Home() {
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
         {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
-        {page === "history" && isAdmin &&              <div className="columns">
-                  {page === "history" && !isAdmin && <div className="panel"><Empty text="历史档案仅管理员可查看" /></div>}
+
+        {page === "history" && isAdmin && <div className="columns">
           <div className="panel">
             <h2>历史时间线</h2>
             <div className="toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
@@ -597,13 +606,14 @@ export default function Home() {
             <Field label="日期 / 年份"><input value={eventForm.event_date} onChange={e => setEventForm({ ...eventForm, event_date: e.target.value })} placeholder="例如：1284年秋季" /></Field>
             <Field label="相关国家"><select value={eventForm.country_id} onChange={e => setEventForm({ ...eventForm, country_id: e.target.value })}>
               <option value="">大陆整体</option>
-              {countries.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}
+              {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select></Field>
             <Field label="事件标题"><input required value={eventForm.title} onChange={e => setEventForm({ ...eventForm, title: e.target.value })} /></Field>
             <Field label="事件详情"><textarea rows={5} value={eventForm.body} onChange={e => setEventForm({ ...eventForm, body: e.target.value })} /></Field>
             <button className="gold">保存历史事件</button>
           </form>}
         </div>}
+        {page === "history" && !isAdmin && <div className="panel"><Empty text="历史档案仅管理员可查看" /></div>}
 
         {page === "settings" && <div className="columns">
           <div className="panel">
