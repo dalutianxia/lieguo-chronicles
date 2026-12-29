@@ -426,6 +426,7 @@ export default function Home() {
 
         {page === "panels" && <CountryPanels countries={countries} isAdmin={isAdmin} onReload={load} />}
         {page === "cities" && <CitiesPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
+        {page === "divisions" && <AdminDivisionsPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "countries" && <div className="columns countrylayout">
           <div className="panel">
