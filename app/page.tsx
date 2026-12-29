@@ -8,12 +8,14 @@ import DiplomacyPanel from "./DiplomacyPanel";
 import MilitaryPanel from "./MilitaryPanel";
 import CitiesPanel from "./CitiesPanel";
 import AdminDivisionsPanel from "./AdminDivisionsPanel";
+import ShowMore from "./ShowMore";
 
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
   population: number; area: number; gdp: number; treasury: number; income: number; expense: number;
   language: string | null; flag_url: string | null; description: string | null; created_at?: string;
   power_score: number; tech_level: number; fortification: number;
+  population_growth_rate: number; urbanization_rate: number; education_level: number;
 };
 type EventRow = { id: string; event_date: string | null; title: string; body: string | null; country_id: string | null; country_name?: string };
 type Territory = { id: string; country_id: string; points: [number, number][]; color?: string | null; countries?: { name?: string } | null };
@@ -21,7 +23,7 @@ type Territory = { id: string; country_id: string; points: [number, number][]; c
 const blank = {
   name: "", capital: "", government: "", leader: "", population: 0, area: 0, gdp: 0,
   treasury: 0, income: 0, expense: 0, language: "", description: "", flag_url: "",
-  power_score: 0, tech_level: 1
+  power_score: 0, tech_level: 1, population_growth_rate: 0, urbanization_rate: 0, education_level: 0
 };
 
 const nav = [
@@ -39,6 +41,7 @@ export default function Home() {
   const [form, setForm] = useState<any>(blank);
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [historyQuery, setHistoryQuery] = useState("");
   const [notice, setNotice] = useState("正在连接数据库…");
   const [isAdmin, setIsAdmin] = useState(false);
   const [sessionEmail, setSessionEmail] = useState("");
@@ -118,15 +121,14 @@ export default function Home() {
     ]);
 
     if (!dr.error && dr.data) {
-      setWorldDiplomacy(prev => ({
-        ...prev,
+      setWorldDiplomacy({
         total: dr.data.length,
         friendly: dr.data.filter((x: any) => ["盟友", "友好"].includes(x.relation_type) || ["军事同盟", "共同防御"].includes(x.military_status)).length,
         hostile: dr.data.filter((x: any) => ["敌对", "紧张", "交战"].includes(x.relation_type) || ["军事冲突", "边境对峙"].includes(x.military_status)).length,
         cities: ct.count || 0,
         agreements: ag.count || 0,
         conflicts: mc.count || 0
-      }));
+      });
     }
 
     setNotice(user ? (admin ? "管理员工作区" : "访客浏览模式") : "访客浏览模式");
@@ -138,14 +140,24 @@ export default function Home() {
     return () => data.subscription.unsubscribe();
   }, []);
 
+  const rankedCountries = useMemo(() => {
+    const arr = [...countries];
+    arr.sort((a, b) => Number(b.power_score || 0) - Number(a.power_score || 0) || Number(b.gdp || 0) - Number(a.gdp || 0));
+    return arr.map((c, i) => ({ ...c, rank: i + 1 }));
+  }, [countries]);
+
   const totals = useMemo(() => ({
     population: countries.reduce((a, c) => a + Number(c.population || 0), 0),
     gdp: countries.reduce((a, c) => a + Number(c.gdp || 0), 0),
-    treasury: countries.reduce((a, c) => a + Number(c.treasury || 0), 0)
+    treasury: countries.reduce((a, c) => a + Number(c.treasury || 0), 0),
+    avgGrowth: countries.length ? countries.reduce((a, c) => a + Number(c.population_growth_rate || 0), 0) / countries.length : 0,
+    avgUrban: countries.length ? countries.reduce((a, c) => a + Number(c.urbanization_rate || 0), 0) / countries.length : 0,
+    avgEdu: countries.length ? countries.reduce((a, c) => a + Number(c.education_level || 0), 0) / countries.length : 0
   }), [countries]);
 
   const filtered = countries.filter(c => (c.name + " " + (c.capital || "")).toLowerCase().includes(query.toLowerCase()));
   const money = (n: number) => Number(n || 0).toLocaleString("zh-CN");
+  const refPower = (c: any) => Math.round(Number(c.tech_level || 1) * 10 + Number(c.population || 0) / 1000000 + Number(c.gdp || 0) / 1000000);
 
   function editCountry(c?: Country) {
     if (!isAdmin) { setNotice("只有管理员可以编辑国家资料"); return; }
@@ -168,7 +180,10 @@ export default function Home() {
       income: Number(form.income || 0),
       expense: Number(form.expense || 0),
       power_score: Number(form.power_score || 0),
-      tech_level: Math.max(1, Math.min(10, Number(form.tech_level || 1)))
+      tech_level: Math.max(1, Math.min(10, Number(form.tech_level || 1))),
+      population_growth_rate: Number(form.population_growth_rate || 0),
+      urbanization_rate: Number(form.urbanization_rate || 0),
+      education_level: Number(form.education_level || 0)
     };
     delete payload.id; delete payload.created_at;
     const res = editing
@@ -348,6 +363,12 @@ export default function Home() {
   function handleMapUp() { dragRef.current = null; }
 
   const title = nav.find(x => x[0] === page)?.[1] || "世界总览";
+  const filteredEvents = events.filter(e => {
+    const hitCountry = !historyFilter || (historyFilter === "global" ? !e.country_id : e.country_id === historyFilter);
+    const q = historyQuery.trim().toLowerCase();
+    const hitQuery = !q || (e.title + " " + (e.body || "") + " " + (e.country_name || "")).toLowerCase().includes(q);
+    return hitCountry && hitQuery;
+  });
 
   return <div className="shell">
     <header className="top">
@@ -413,18 +434,19 @@ export default function Home() {
           <div className="columns">
             <div className="panel">
               <div className="panelhead"><h2>国家名录</h2><button className="textbtn" onClick={() => setPage("countries")}>查看全部 →</button></div>
-              <CountryTable rows={countries.slice(0, 7)} onSelect={c => { setSelected(c); setPage("countries"); }} money={money} />
+              <CountryTable rows={rankedCountries} onSelect={c => { setSelected(c); setPage("countries"); }} money={money} />
             </div>
-            {isAdmin && (
-              <div className="panel">
-                <div className="panelhead"><h2>最近历史</h2><button className="textbtn" onClick={() => setPage("history")}>完整档案 →</button></div>
-                {events.slice(0, 5).map(e => (
-                  <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small></div></div>
-                ))}
-                {!events.length && <Empty text="尚无历史事件记录" />}
-              </div>
-            )}
+            <div className="panel">
+              <div className="panelhead"><h2>领导人列表</h2><button className="textbtn" onClick={() => setPage("countries")}>国家管理 →</button></div>
+              <ShowMore items={rankedCountries} limit={6} render={(c: any) => (
+                <div className="listrow" key={c.id}>
+                  <span><b>{c.leader || "未设"}</b> · {c.name}</span>
+                  <span className="hint">第 {c.rank} 名</span>
+                </div>
+              )} />
+            </div>
           </div>
+
           <div className="panel map-preview">
             <div className="panelhead"><h2>大陆地图</h2><button className="textbtn" onClick={() => setPage("map")}>打开地图工作台 →</button></div>
             {mapImage ? <img src={mapImage} alt="大陆地图" /> : (
@@ -456,7 +478,7 @@ export default function Home() {
                 {form.flag_url ? <img src={form.flag_url} /> : <div className="flagempty"><Flag /></div>}
                 <div>
                   <b>{form.name || "新国家"}</b>
-                  <small>国家档案资料</small>
+                  <small>国家档案资料 · 实力参考分 {refPower(form)}</small>
                   <label className="uploadlink">上传国旗<input type="file" accept="image/*" onChange={e => e.target.files?.[0] && uploadFlag(e.target.files[0])} /></label>
                 </div>
               </div>
@@ -466,7 +488,7 @@ export default function Home() {
                 <Field label="政体"><input value={form.government || ""} onChange={e => setForm({ ...form, government: e.target.value })} /></Field>
                 <Field label="国家元首"><input value={form.leader || ""} onChange={e => setForm({ ...form, leader: e.target.value })} /></Field>
                 <Field label="官方语言"><input value={form.language || ""} onChange={e => setForm({ ...form, language: e.target.value })} /></Field>
-                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"], ["tech_level", "科技等级 (1-10)"]].map(([k, l]) => (
+                {[["population", "人口"], ["area", "国土面积（km²）"], ["gdp", "GDP"], ["treasury", "国库余额"], ["income", "年度财政收入"], ["expense", "年度财政支出"], ["power_score", "综合实力分"], ["tech_level", "科技等级 (1-10)"], ["population_growth_rate", "人口增长率 (%)"], ["urbanization_rate", "城市化率 (%)"], ["education_level", "教育水平 (0-100)"]].map(([k, l]) => (
                   <Field label={l} key={k}><input type="number" value={form[k] ?? 0} onChange={e => setForm({ ...form, [k]: e.target.value })} /></Field>
                 ))}
               </div>
@@ -546,7 +568,7 @@ export default function Home() {
           </div>
           <div className="panel">
             <h2>国家区域列表</h2>
-            {territories.map(t => (
+            <ShowMore items={territories} limit={6} render={(t: any) => (
               <div className="listrow" key={t.id}>
                 <span>
                   <i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: t.color || "#c7a45c", marginRight: 8 }} />
@@ -557,7 +579,7 @@ export default function Home() {
                   {isAdmin && <button className="danger" style={{ padding: "4px 8px" }} onClick={() => deleteTerritory(t.id)}><Trash2 size={13} />删除</button>}
                 </span>
               </div>
-            ))}
+            )} />
             {!territories.length && <Empty text="尚未绘制国家区域" />}
           </div>
         </>}
@@ -570,15 +592,25 @@ export default function Home() {
             <Stat label="年度财政收入" value={money(countries.reduce((a, c) => a + Number(c.income || 0), 0))} note="各国合计" icon={<Coins />} />
             <Stat label="年度财政支出" value={money(countries.reduce((a, c) => a + Number(c.expense || 0), 0))} note="各国合计" icon={<Coins />} />
           </div>
-          <CountryTable rows={countries} onSelect={c => editCountry(c)} money={money} />
+          <CountryTable rows={rankedCountries} onSelect={c => editCountry(c)} money={money} />
           <p className="hint">所有经济数据均由管理员手动录入；本系统不自动推演或更改数值。</p>
         </div>}
 
         {page === "society" && <div className="panel">
           <h2>人口与社会统计</h2>
-          <Stat label="大陆总人口" value={money(totals.population)} note="各国人口合计" icon={<Users />} />
-          <CountryTable rows={countries} onSelect={c => editCountry(c)} money={money} />
-          <p className="hint">人口增长率、城市化率、教育水平等扩展字段可在后续数据库迁移中加入。</p>
+          <div className="stats compact">
+            <Stat label="大陆总人口" value={money(totals.population)} note="各国人口合计" icon={<Users />} />
+            <Stat label="平均人口增长率" value={`${totals.avgGrowth.toFixed(2)}%`} note="各国平均" icon={<Users />} />
+            <Stat label="平均城市化率" value={`${totals.avgUrban.toFixed(1)}%`} note="各国平均" icon={<MapPin />} />
+            <Stat label="平均教育水平" value={totals.avgEdu.toFixed(1)} note="0-100" icon={<Landmark />} />
+          </div>
+          <ShowMore items={rankedCountries} limit={6} render={(c: any) => (
+            <div className="listrow" key={c.id}>
+              <span><b>{c.name}</b> · 人口 {money(c.population)}</span>
+              <span className="hint">增长 {Number(c.population_growth_rate || 0).toFixed(2)}% · 城市化 {Number(c.urbanization_rate || 0).toFixed(1)}% · 教育 {Number(c.education_level || 0).toFixed(0)}</span>
+            </div>
+          )} />
+          <p className="hint">可在“国家管理”里编辑人口增长率、城市化率、教育水平。</p>
         </div>}
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
@@ -593,13 +625,12 @@ export default function Home() {
                 <option value="global">大陆整体</option>
                 {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
+              <div className="search"><Search size={15} /><input placeholder="搜索历史标题/内容/国家" value={historyQuery} onChange={e => setHistoryQuery(e.target.value)} /></div>
             </div>
-            {events
-              .filter(e => !historyFilter || (historyFilter === "global" ? !e.country_id : e.country_id === historyFilter))
-              .map(e => (
-                <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small><p>{e.body}</p></div></div>
-              ))}
-            {events.filter(e => !historyFilter || (historyFilter === "global" ? !e.country_id : e.country_id === historyFilter)).length === 0 && <Empty text="暂无历史事件" />}
+            <ShowMore items={filteredEvents} limit={6} render={(e: any) => (
+              <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small><p>{e.body}</p></div></div>
+            )} />
+            {!filteredEvents.length && <Empty text="暂无历史事件" />}
           </div>
           {isAdmin && <form className="panel" onSubmit={addEvent}>
             <h2>记录新事件</h2>
@@ -666,11 +697,13 @@ function Field({ label, children }: any) {
 }
 
 function CountryTable({ rows, onSelect, money }: any) {
+  const [open, setOpen] = useState(false);
+  const shown = open ? rows : rows.slice(0, 6);
   return <div className="tablewrap">
     <table>
       <thead><tr><th>国家</th><th>首都</th><th>人口</th><th>GDP</th><th>实力分</th><th></th></tr></thead>
       <tbody>
-        {rows.map((c: Country) => (
+        {shown.map((c: Country) => (
           <tr key={c.id}>
             <td>
               <button className="countrylink" onClick={() => onSelect(c)}>{c.flag_url && <img className="tinyflag" src={c.flag_url} />}<b>{c.name}</b></button>
@@ -683,6 +716,15 @@ function CountryTable({ rows, onSelect, money }: any) {
             <td><Eye size={15} /></td>
           </tr>
         ))}
+        {rows.length > 6 && (
+          <tr>
+            <td colSpan={6}>
+              <button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setOpen(!open)}>
+                {open ? "收起 ▲" : `展开其余 ${rows.length - 6} 项 ▼`}
+              </button>
+            </td>
+          </tr>
+        )}
       </tbody>
     </table>
   </div>;
