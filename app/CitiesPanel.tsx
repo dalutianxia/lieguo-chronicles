@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { MapPin, Plus, Save, Trash2, X } from "lucide-react";
+import ShowMore from "./ShowMore";
 
 type CountryLite = { id: string; name: string };
 type City = {
@@ -10,13 +11,18 @@ type City = {
 };
 
 const levels = ["野村", "小村", "小镇", "县城", "郡城", "都城", "大都"];
+const levelFortFactor: Record<string, number> = {
+  "野村": 0.05, "小村": 0.15, "小镇": 0.30, "县城": 1.00,
+  "郡城": 1.60, "都城": 2.50, "大都": 4.00
+};
+const maxFortForLevel = (level: string) => Math.min(100, Math.round(100 * (levelFortFactor[level] ?? 0.15)));
 
 export default function CitiesPanel({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [cities, setCities] = useState<City[]>([]);
   const [filterCountry, setFilterCountry] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [form, setForm] = useState({ country_id: "", name: "", level: "野村", is_capital: false, fortification: 10, population: 0, description: "" });
+  const [form, setForm] = useState({ country_id: "", name: "", level: "野村", is_capital: false, fortification: 5, population: 0, description: "" });
 
   const nameOf = (id: string) => countries.find(c => c.id === id)?.name || "未知国家";
 
@@ -39,7 +45,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
 
   function openNew() {
     setEditing(null);
-    setForm({ country_id: countries[0]?.id || "", name: "", level: "野村", is_capital: false, fortification: 10, population: 0, description: "" });
+    setForm({ country_id: countries[0]?.id || "", name: "", level: "野村", is_capital: false, fortification: 5, population: 0, description: "" });
     setShowForm(true);
   }
 
@@ -58,12 +64,13 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
     if (form.is_capital) {
       await supabase.from("cities").update({ is_capital: false }).eq("country_id", form.country_id).eq("is_capital", true);
     }
+    const maxFort = maxFortForLevel(form.level);
     const payload = {
       country_id: form.country_id,
       name: form.name.trim(),
       level: form.level,
       is_capital: form.is_capital,
-      fortification: Math.max(0, Math.min(100, Number(form.fortification || 0))),
+      fortification: Math.max(0, Math.min(maxFort, Number(form.fortification || 0))),
       population: Number(form.population || 0),
       description: form.description || "",
       updated_at: new Date().toISOString()
@@ -83,6 +90,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
   }
 
   const money = (n: any) => Number(n || 0).toLocaleString("zh-CN");
+  const currentMaxFort = maxFortForLevel(form.level);
 
   return (
     <div>
@@ -105,49 +113,28 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
           </div>
         </div>
 
-        <div className="tablewrap">
-          <table>
-            <thead>
-              <tr>
-                <th>国家</th>
-                <th>城市</th>
-                <th>等级</th>
-                <th>城防</th>
-                <th>人口</th>
-                <th>说明</th>
-                {isAdmin && <th>操作</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map(c => (
-                <tr key={c.id}>
-                  <td><b>{nameOf(c.country_id)}</b></td>
-                  <td><b>{c.name}</b>{c.is_capital && <span className="cc-rank" style={{ marginLeft: 6 }}>（首都）</span>}</td>
-                  <td>{c.level}</td>
-                  <td>{Number(c.fortification || 0)}</td>
-                  <td>{money(c.population)}</td>
-                  <td style={{ maxWidth: 240, whiteSpace: "normal" }}>{c.description || "—"}</td>
-                  {isAdmin && (
-                    <td>
-                      <div style={{ display: "flex", gap: 6 }}>
-                        <button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openEdit(c)}><Save size={13} /></button>
-                        <button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteCity(c.id)}><Trash2 size={13} /></button>
-                      </div>
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ShowMore items={filtered} limit={6} render={(c: City) => (
+          <div className="listrow" key={c.id} style={{ alignItems: "center" }}>
+            <div>
+              <b>{c.name}</b>{c.is_capital && <span className="cc-rank" style={{ marginLeft: 6 }}>（首都）</span>}
+              <div className="hint">{nameOf(c.country_id)} · {c.level} · 城防 {Number(c.fortification || 0)} / 上限 {maxFortForLevel(c.level)} · 人口 {money(c.population)}</div>
+              {c.description && <div className="hint">{c.description}</div>}
+            </div>
+            {isAdmin && (
+              <div style={{ display: "flex", gap: 6 }}>
+                <button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openEdit(c)}><Save size={13} /></button>
+                <button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteCity(c.id)}><Trash2 size={13} /></button>
+              </div>
+            )}
+          </div>
+        )} />
         {!filtered.length && <div className="empty"><MapPin size={26} /><span>暂无城市记录</span></div>}
       </div>
 
       <div className="panel">
         <h2>各国城市数量统计</h2>
-        {countries.map(c => {
+        <ShowMore items={countries.filter(c => cities.some(x => x.country_id === c.id))} limit={6} render={(c: CountryLite) => {
           const count = cities.filter(x => x.country_id === c.id).length;
-          if (!count) return null;
           const cap = cities.find(x => x.country_id === c.id && x.is_capital);
           return (
             <div className="listrow" key={c.id}>
@@ -155,7 +142,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
               <span className="hint">{count} 座城市</span>
             </div>
           );
-        })}
+        }} />
         {!cities.length && <div className="hint">暂无城市数据。</div>}
       </div>
 
@@ -176,13 +163,16 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
               <label className="field">城市名称
                 <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
               </label>
-              <label className="field">城市等级
-                <select value={form.level} onChange={e => setForm({ ...form, level: e.target.value })}>
-                  {levels.map(l => <option key={l} value={l}>{l}</option>)}
+              <label className="field">城市等级（城防上限 {currentMaxFort}）
+                <select value={form.level} onChange={e => {
+                  const lv = e.target.value;
+                  setForm({ ...form, level: lv, fortification: Math.min(Number(form.fortification || 0), maxFortForLevel(lv)) });
+                }}>
+                  {levels.map(l => <option key={l} value={l}>{l}（上限 {maxFortForLevel(l)}）</option>)}
                 </select>
               </label>
-              <label className="field">城防坚固度 0-100
-                <input type="number" min={0} max={100} value={form.fortification} onChange={e => setForm({ ...form, fortification: e.target.value as any })} />
+              <label className="field">城防坚固度（0-{currentMaxFort}）
+                <input type="number" min={0} max={currentMaxFort} value={form.fortification} onChange={e => setForm({ ...form, fortification: e.target.value as any })} />
               </label>
               <label className="field">人口
                 <input type="number" value={form.population} onChange={e => setForm({ ...form, population: e.target.value as any })} />
