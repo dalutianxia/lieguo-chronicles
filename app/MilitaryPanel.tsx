@@ -39,7 +39,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   const [equipForm, setEquipForm] = useState({ country_id: "", name: "", category: "常规装备", quantity: 0, status: "可用", description: "" });
   const [budgetForm, setBudgetForm] = useState({ country_id: "", year: "本年度", approved_budget: 0, actual_spent: 0, description: "" });
   const [conflictForm, setConflictForm] = useState({ name: "", status: "进行中", start_date: "", end_date: "", attacker_id: "", defender_id: "", casualty_attacker: 0, casualty_defender: 0, description: "" });
-  const [warForm, setWarForm] = useState({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "", defender_city_id: "" });
+  const [warForm, setWarForm] = useState<{ attacker_ids: string[]; defender_ids: string[]; march: string; siege: boolean; name: string; defender_city_id: string }>({ attacker_ids: [], defender_ids: [], march: "border", siege: true, name: "", defender_city_id: "" });
   const [attackerForceIds, setAttackerForceIds] = useState<string[]>([]);
   const [defenderForceIds, setDefenderForceIds] = useState<string[]>([]);
   const [warResult, setWarResult] = useState<any | null>(null);
@@ -194,9 +194,23 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     else { alert("时代规则已保存"); setWarRules(warRulesForm); }
   }
 
-  function calcSide(countryId: string, isAttacker: boolean, marchId: string, isSiege: boolean, cityId: string | undefined, forceIds: string[]): any {
-    const c = countries.find(x => x.id === countryId);
-    const selected = forces.filter(f => f.country_id === countryId && forceIds.includes(f.id));
+  function toggleWarCountry(side: "att" | "def", cid: string, checked: boolean) {
+    const cids = forces.filter(f => f.country_id === cid).map(f => f.id);
+    if (side === "att") {
+      const nextIds = checked ? Array.from(new Set([...warForm.attacker_ids, cid])) : warForm.attacker_ids.filter(x => x !== cid);
+      const nextForceIds = checked ? Array.from(new Set([...attackerForceIds, ...cids])) : attackerForceIds.filter(x => !cids.includes(x));
+      setWarForm({ ...warForm, attacker_ids: nextIds });
+      setAttackerForceIds(nextForceIds);
+    } else {
+      const nextIds = checked ? Array.from(new Set([...warForm.defender_ids, cid])) : warForm.defender_ids.filter(x => x !== cid);
+      const nextForceIds = checked ? Array.from(new Set([...defenderForceIds, ...cids])) : defenderForceIds.filter(x => !cids.includes(x));
+      setWarForm({ ...warForm, defender_ids: nextIds, defender_city_id: checked ? warForm.defender_city_id : "" });
+      setDefenderForceIds(nextForceIds);
+    }
+  }
+
+  function calcCoalition(countryIds: string[], isAttacker: boolean, marchId: string, isSiege: boolean, cityId: string | undefined, forceIds: string[]): any {
+    const selected = forces.filter(f => countryIds.includes(f.country_id) && forceIds.includes(f.id));
     const allowed = new Set(warRules.allowed_branches || []);
     const enabled = selected.filter(f => allowed.size === 0 || allowed.has(f.branch));
     const disabled = selected.filter(f => allowed.size > 0 && !allowed.has(f.branch));
@@ -214,11 +228,30 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     const avgSupply = enabledPersonnel > 0 ? enabled.reduce((a, f) => a + Number(f.personnel || 0) * Number(f.supply ?? 80), 0) / enabledPersonnel : 80;
     const avgTraining = enabledPersonnel > 0 ? enabled.reduce((a, f) => a + Number(f.personnel || 0) * Number(f.training ?? 60), 0) / enabledPersonnel : 60;
 
-    const equipTotal = equipment.filter(e => e.country_id === countryId).reduce((a, e) => a + Number(e.quantity || 0), 0);
-    const tech = Math.max(1, Math.min(10, Number(c?.tech_level ?? 1)));
-    const countryCities = cities.filter(x => x.country_id === countryId);
-    const defenseCity = cityId ? countryCities.find(x => x.id === cityId) : (countryCities.find(x => x.is_capital) || countryCities[0]);
-    const fort = isAttacker ? 0 : Math.max(0, Math.min(100, Number(defenseCity?.fortification ?? 10)));
+    let techWeighted = 0, techWeight = 0;
+    countryIds.forEach(cid => {
+      const p = selected.filter(f => f.country_id === cid).reduce((a, f) => a + Number(f.personnel || 0), 0);
+      const tech = Math.max(1, Math.min(10, Number(countries.find(c => c.id === cid)?.tech_level ?? 1)));
+      if (p > 0) { techWeighted += tech * p; techWeight += p; }
+    });
+    const tech = techWeight > 0 ? techWeighted / techWeight : 1;
+
+    const equipTotal = equipment.filter(e => countryIds.includes(e.country_id)).reduce((a, e) => a + Number(e.quantity || 0), 0);
+
+    let fort = 0;
+    if (isSiege && !isAttacker) {
+      if (cityId) {
+        fort = Math.max(0, Math.min(100, Number(cities.find(c => c.id === cityId)?.fortification ?? 10)));
+      } else {
+        const forts: number[] = [];
+        countryIds.forEach(cid => {
+          const list = cities.filter(x => x.country_id === cid);
+          const cap = list.find(x => x.is_capital) || list[0];
+          if (cap) forts.push(Number(cap.fortification || 0));
+        });
+        fort = forts.length ? forts.reduce((a, b) => a + b, 0) / forts.length : 10;
+      }
+    }
 
     const techMod = 1 + (tech - 1) * 0.06;
     const supplyMod = 0.6 + Math.max(0, Math.min(100, avgSupply)) / 100 * 0.4;
@@ -232,6 +265,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     if (isSiege) siegeMod = isAttacker ? 0.9 : (1 + fort / 100 * 0.5);
 
     const power = totalPersonnel * branchMod * techMod * supplyMod * trainMod * equipMod * marchMod * siegeMod;
+    const defenseCityName = isAttacker ? "—" : (cityId ? (cities.find(c => c.id === cityId)?.name || "所选城市") : "联盟首都/第一城平均");
     return {
       power, totalPersonnel, enabledPersonnel, disabledPersonnel,
       disabledCount: disabled.length, selectedCount: selected.length,
@@ -239,18 +273,19 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
       disabledBranches: Array.from(new Set(disabled.map(f => f.branch))),
       branchMod, avgSupply, avgTraining, equipTotal, tech, fort,
       supplyMult: march.supplyMult, marchMod,
-      defenseCityName: defenseCity?.name || "无城市"
+      defenseCityName
     };
   }
 
   function runWarSim() {
-    if (!warForm.attacker_id || !warForm.defender_id) return alert("请选择进攻方和防御方");
-    if (warForm.attacker_id === warForm.defender_id) return alert("进攻方和防御方不能是同一国家");
+    if (!warForm.attacker_ids.length || !warForm.defender_ids.length) return alert("请选择进攻方和防守方国家（可多选）");
+    const overlap = warForm.attacker_ids.some(id => warForm.defender_ids.includes(id));
+    if (overlap) return alert("同一国家不能同时出现在进攻方和防守方");
     if (!attackerForceIds.length) return alert("请选择至少一支进攻方参战部队");
     if (!defenderForceIds.length) return alert("请选择至少一支防守方参战部队");
 
-    const att = calcSide(warForm.attacker_id, true, warForm.march, warForm.siege, undefined, attackerForceIds);
-    const def = calcSide(warForm.defender_id, false, warForm.march, warForm.siege, warForm.defender_city_id || undefined, defenderForceIds);
+    const att = calcCoalition(warForm.attacker_ids, true, warForm.march, warForm.siege, undefined, attackerForceIds);
+    const def = calcCoalition(warForm.defender_ids, false, warForm.march, warForm.siege, warForm.defender_city_id || undefined, defenderForceIds);
 
     if (att.totalPersonnel <= 0) return alert("进攻方选中部队没有有效兵力（或全部被时代规则禁用）");
     if (def.totalPersonnel <= 0) return alert("防守方选中部队没有有效兵力（或全部被时代规则禁用）");
@@ -298,34 +333,36 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   async function commitWar() {
     if (!warResult) return;
     if (!confirm("确认将这次推演结果写入“军事冲突”并自动记录历史吗？")) return;
-    const attName = nameOf(warForm.attacker_id);
-    const defName = nameOf(warForm.defender_id);
-    const name = warForm.name.trim() || `${attName} 对 ${defName} 军事推演`;
+    const attNames = warForm.attacker_ids.map(id => nameOf(id)).join("、");
+    const defNames = warForm.defender_ids.map(id => nameOf(id)).join("、");
+    const name = warForm.name.trim() || `${attNames} 对 ${defNames} 军事推演`;
     const status = warResult.outcome === "僵持" ? "僵持" : "已结束";
     const attForces = forces.filter(f => attackerForceIds.includes(f.id)).map(f => `${f.name}(${f.branch})`).join("、");
     const defForces = forces.filter(f => defenderForceIds.includes(f.id)).map(f => `${f.name}(${f.branch})`).join("、");
-    const desc = `推演结果：${warResult.outcome}｜时代规则：${warRules.era_name || "未命名"}｜进攻方 ${attName}（参战：${attForces || "无"}）战力 ${Math.round(warResult.att.power)}，防守方 ${defName}（参战：${defForces || "无"}）战力 ${Math.round(warResult.def.power)}；预计伤亡 攻 ${warResult.attCas} / 守 ${warResult.defCas}；装备损耗 攻 ${warResult.attEquipLoss} / 守 ${warResult.defEquipLoss}；粮草消耗 攻 ${warResult.attSupplyCost} / 守 ${warResult.defSupplyCost}；行军：${warResult.march.label}；${warForm.siege ? `守城加成已计入（防守方城市：${warResult.def.defenseCityName}，城防 ${warResult.def.fort}）` : "野战"}。`;
+    const desc = `推演结果：${warResult.outcome}｜时代规则：${warRules.era_name || "未命名"}｜进攻方联盟 ${attNames}（参战：${attForces || "无"}）战力 ${Math.round(warResult.att.power)}，防守方联盟 ${defNames}（参战：${defForces || "无"}）战力 ${Math.round(warResult.def.power)}；预计伤亡 攻 ${warResult.attCas} / 守 ${warResult.defCas}；装备损耗 攻 ${warResult.attEquipLoss} / 守 ${warResult.defEquipLoss}；粮草消耗 攻 ${warResult.attSupplyCost} / 守 ${warResult.defSupplyCost}；行军：${warResult.march.label}；${warForm.siege ? `守城加成已计入（防守城市：${warResult.def.defenseCityName}，城防 ${warResult.def.fort}）` : "野战"}。`;
     const today = new Date().toISOString().slice(0, 10);
     const payload: any = {
       name,
       status,
       start_date: today,
       end_date: status === "已结束" ? today : null,
-      attacker_id: warForm.attacker_id,
-      defender_id: warForm.defender_id,
+      attacker_id: warForm.attacker_ids[0] || null,
+      defender_id: warForm.defender_ids[0] || null,
       casualty_attacker: warResult.attCas,
       casualty_defender: warResult.defCas,
       description: desc,
       updated_at: new Date().toISOString(),
       attacker_force_ids: attackerForceIds,
       defender_force_ids: defenderForceIds,
+      attacker_ids: warForm.attacker_ids,
+      defender_ids: warForm.defender_ids,
       war_rule_snapshot: { era_name: warRules.era_name, allowed_branches: warRules.allowed_branches, attack_rules: warRules.attack_rules }
     };
     const r = await supabase.from("military_conflicts").insert(payload);
     if (r.error) return alert("写入失败：" + r.error.message);
     alert("已写入军事冲突并记录历史");
     setWarResult(null);
-    setWarForm({ attacker_id: "", defender_id: "", march: "border", siege: true, name: "", defender_city_id: "" });
+    setWarForm({ attacker_ids: [], defender_ids: [], march: "border", siege: true, name: "", defender_city_id: "" });
     setAttackerForceIds([]);
     setDefenderForceIds([]);
     await loadAll();
@@ -523,63 +560,79 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             </div>
 
             <div className="formgrid" style={{ marginTop: 12 }}>
-              <label className="field">进攻方
-                <select
-                  value={warForm.attacker_id}
-                  onChange={e => {
-                    const v = e.target.value;
-                    setWarForm({ ...warForm, attacker_id: v, defender_id: warForm.defender_id === v ? "" : warForm.defender_id });
-                    setAttackerForceIds(forces.filter(f => f.country_id === v).map(f => f.id));
-                  }}
-                >
-                  <option value="">请选择</option>
-                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}（科技 {c.tech_level ?? 1}）</option>)}
-                </select>
-              </label>
-              <label className="field">防守方
-                <select
-                  value={warForm.defender_id}
-                  onChange={e => {
-                    const v = e.target.value;
-                    setWarForm({ ...warForm, defender_id: v, defender_city_id: "", attacker_id: warForm.attacker_id === v ? "" : warForm.attacker_id });
-                    setDefenderForceIds(forces.filter(f => f.country_id === v).map(f => f.id));
-                  }}
-                >
-                  <option value="">请选择</option>
-                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}（科技 {c.tech_level ?? 1}）</option>)}
-                </select>
-              </label>
+              <div className="field">进攻方联盟国家（可多选，组成盟军）
+                <div style={{ maxHeight: 150, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+                  {countries.map(c => (
+                    <label key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4, opacity: warForm.defender_ids.includes(c.id) ? 0.4 : 1 }}>
+                      <input
+                        type="checkbox"
+                        disabled={warForm.defender_ids.includes(c.id)}
+                        checked={warForm.attacker_ids.includes(c.id)}
+                        onChange={e => toggleWarCountry("att", c.id, e.target.checked)}
+                      />
+                      {c.name}（科技 {c.tech_level ?? 1}）
+                    </label>
+                  ))}
+                </div>
+              </div>
+              <div className="field">防守方联盟国家（可多选，组成盟军）
+                <div style={{ maxHeight: 150, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+                  {countries.map(c => (
+                    <label key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4, opacity: warForm.attacker_ids.includes(c.id) ? 0.4 : 1 }}>
+                      <input
+                        type="checkbox"
+                        disabled={warForm.attacker_ids.includes(c.id)}
+                        checked={warForm.defender_ids.includes(c.id)}
+                        onChange={e => toggleWarCountry("def", c.id, e.target.checked)}
+                      />
+                      {c.name}（科技 {c.tech_level ?? 1}）
+                    </label>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="formgrid">
               <div className="field">进攻方参战部队（可多选）
-                <div style={{ maxHeight: 140, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
-                  {forces.filter(f => f.country_id === warForm.attacker_id).map(f => (
-                    <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4 }}>
-                      <input
-                        type="checkbox"
-                        checked={attackerForceIds.includes(f.id)}
-                        onChange={e => setAttackerForceIds(prev => e.target.checked ? [...prev, f.id] : prev.filter(x => x !== f.id))}
-                      />
-                      {f.name}（{f.branch} · {Number(f.personnel || 0).toLocaleString("zh-CN")}）
-                    </label>
+                <div style={{ maxHeight: 200, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+                  {warForm.attacker_ids.map(cid => (
+                    <div key={cid} style={{ marginBottom: 10 }}>
+                      <b style={{ fontSize: 12 }}>{nameOf(cid)}</b>
+                      {forces.filter(f => f.country_id === cid).map(f => (
+                        <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 3 }}>
+                          <input
+                            type="checkbox"
+                            checked={attackerForceIds.includes(f.id)}
+                            onChange={e => setAttackerForceIds(prev => e.target.checked ? [...prev, f.id] : prev.filter(x => x !== f.id))}
+                          />
+                          {f.name}（{f.branch} · {Number(f.personnel || 0).toLocaleString("zh-CN")}）
+                        </label>
+                      ))}
+                      {!forces.filter(f => f.country_id === cid).length && <div className="hint">该国暂无部队</div>}
+                    </div>
                   ))}
-                  {!forces.filter(f => f.country_id === warForm.attacker_id).length && <div className="hint">该国暂无部队</div>}
+                  {!warForm.attacker_ids.length && <div className="hint">请先选择进攻方国家</div>}
                 </div>
               </div>
               <div className="field">防守方参战部队（可多选）
-                <div style={{ maxHeight: 140, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
-                  {forces.filter(f => f.country_id === warForm.defender_id).map(f => (
-                    <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4 }}>
-                      <input
-                        type="checkbox"
-                        checked={defenderForceIds.includes(f.id)}
-                        onChange={e => setDefenderForceIds(prev => e.target.checked ? [...prev, f.id] : prev.filter(x => x !== f.id))}
-                      />
-                      {f.name}（{f.branch} · {Number(f.personnel || 0).toLocaleString("zh-CN")}）
-                    </label>
+                <div style={{ maxHeight: 200, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+                  {warForm.defender_ids.map(cid => (
+                    <div key={cid} style={{ marginBottom: 10 }}>
+                      <b style={{ fontSize: 12 }}>{nameOf(cid)}</b>
+                      {forces.filter(f => f.country_id === cid).map(f => (
+                        <label key={f.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 3 }}>
+                          <input
+                            type="checkbox"
+                            checked={defenderForceIds.includes(f.id)}
+                            onChange={e => setDefenderForceIds(prev => e.target.checked ? [...prev, f.id] : prev.filter(x => x !== f.id))}
+                          />
+                          {f.name}（{f.branch} · {Number(f.personnel || 0).toLocaleString("zh-CN")}）
+                        </label>
+                      ))}
+                      {!forces.filter(f => f.country_id === cid).length && <div className="hint">该国暂无部队</div>}
+                    </div>
                   ))}
-                  {!forces.filter(f => f.country_id === warForm.defender_id).length && <div className="hint">该国暂无部队</div>}
+                  {!warForm.defender_ids.length && <div className="hint">请先选择防守方国家</div>}
                 </div>
               </div>
             </div>
@@ -587,9 +640,9 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <div className="formgrid">
               <label className="field">防守城市（守城战使用）
                 <select value={warForm.defender_city_id} onChange={e => setWarForm({ ...warForm, defender_city_id: e.target.value })}>
-                  <option value="">默认首都/第一座城市</option>
-                  {cities.filter(c => c.country_id === warForm.defender_id).map(c => (
-                    <option key={c.id} value={c.id}>{c.name}（城防 {c.fortification}）{c.is_capital ? "（首都）" : ""}</option>
+                  <option value="">默认联盟首都/第一城平均</option>
+                  {cities.filter(c => warForm.defender_ids.includes(c.country_id)).map(c => (
+                    <option key={c.id} value={c.id}>{nameOf(c.country_id)} · {c.name}（城防 {c.fortification}）{c.is_capital ? "（首都）" : ""}</option>
                   ))}
                 </select>
               </label>
@@ -599,13 +652,13 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                 </select>
               </label>
               <label className="field">推演名称（可选）
-                <input value={warForm.name} onChange={e => setWarForm({ ...warForm, name: e.target.value })} placeholder="例如：南境战役推演" />
+                <input value={warForm.name} onChange={e => setWarForm({ ...warForm, name: e.target.value })} placeholder="例如：盟军南境战役推演" />
               </label>
             </div>
 
             <label style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 8, cursor: "pointer" }}>
               <input type="checkbox" checked={warForm.siege} onChange={e => setWarForm({ ...warForm, siege: e.target.checked })} />
-              守城战（使用所选防守城市城防加成）
+              守城战（使用所选防守城市或联盟首都城防加成）
             </label>
 
             <div className="actions">
@@ -615,13 +668,13 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             {warResult && (
               <div className="panel" style={{ marginTop: 16, background: "#0c1625" }}>
                 <h2>推演结果：{warResult.outcome}</h2>
-                <p className="hint">战力比：{warResult.ratio.toFixed(2)} · 行军：{warResult.march.label} · {warForm.siege ? `守城战（防守城市：${warResult.def.defenseCityName}，城防 ${warResult.def.fort}）` : "野战"}</p>
+                <p className="hint">战力比：{warResult.ratio.toFixed(2)} · 行军：{warResult.march.label} · {warForm.siege ? `守城战（防守城市：${warResult.def.defenseCityName}，城防 ${Number(warResult.def.fort).toFixed(0)}）` : "野战"}</p>
                 <p className="hint">时代规则：{warRules.era_name || "未命名"} · 允许兵种：{(warRules.allowed_branches || []).join("、") || "未限制"} · 进攻方兵种克制修正：{warResult.att.attBranchMod ? warResult.att.attBranchMod.toFixed(2) : "1.00"}</p>
                 {warResult.att.disabledBranches.length > 0 && <p className="hint">进攻方被时代规则禁用兵种：{warResult.att.disabledBranches.join("、")}（已按 15% 战力计入）</p>}
                 {warResult.def.disabledBranches.length > 0 && <p className="hint">防守方被时代规则禁用兵种：{warResult.def.disabledBranches.join("、")}（已按 15% 战力计入）</p>}
                 <div className="stats compact" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}>
-                  <div className="stat"><div className="stathead"><span>进攻方战力</span></div><strong>{money(Math.round(warResult.att.power))}</strong><small>{nameOf(warForm.attacker_id)} · 兵力 {money(warResult.att.totalPersonnel)} · 科技 {warResult.att.tech}</small></div>
-                  <div className="stat"><div className="stathead"><span>防守方战力</span></div><strong>{money(Math.round(warResult.def.power))}</strong><small>{nameOf(warForm.defender_id)} · 兵力 {money(warResult.def.totalPersonnel)} · 科技 {warResult.def.tech}</small></div>
+                  <div className="stat"><div className="stathead"><span>进攻方联盟战力</span></div><strong>{money(Math.round(warResult.att.power))}</strong><small>{warForm.attacker_ids.map(nameOf).join("、")} · 兵力 {money(warResult.att.totalPersonnel)} · 加权科技 {Number(warResult.att.tech).toFixed(1)}</small></div>
+                  <div className="stat"><div className="stathead"><span>防守方联盟战力</span></div><strong>{money(Math.round(warResult.def.power))}</strong><small>{warForm.defender_ids.map(nameOf).join("、")} · 兵力 {money(warResult.def.totalPersonnel)} · 加权科技 {Number(warResult.def.tech).toFixed(1)}</small></div>
                   <div className="stat"><div className="stathead"><span>预计伤亡（攻 / 守）</span></div><strong>{money(warResult.attCas)} / {money(warResult.defCas)}</strong><small>按战力比推算</small></div>
                   <div className="stat"><div className="stathead"><span>装备损耗（攻 / 守）</span></div><strong>{money(warResult.attEquipLoss)} / {money(warResult.defEquipLoss)}</strong><small>按双方装备总量</small></div>
                   <div className="stat"><div className="stathead"><span>粮草消耗（攻 / 守，相对值）</span></div><strong>{money(warResult.attSupplyCost)} / {money(warResult.defSupplyCost)}</strong><small>受行军距离与兵力影响</small></div>
