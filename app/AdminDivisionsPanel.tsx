@@ -14,6 +14,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
   const [cities, setCities] = useState<City[]>([]);
   const [filterCountry, setFilterCountry] = useState("");
   const [expandedCounty, setExpandedCounty] = useState<string | null>(null);
+  const [expandedPrefecture, setExpandedPrefecture] = useState<string | null>(null);
 
   const [prefModal, setPrefModal] = useState(false);
   const [prefEditId, setPrefEditId] = useState<string | null>(null);
@@ -150,6 +151,16 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
     else await loadAll();
   }
 
+  async function toggleCountyPrefecture(countyId: string, prefId: string, checked: boolean) {
+    if (!isAdmin) return;
+    const { error } = await supabase
+      .from("counties")
+      .update({ prefecture_id: checked ? prefId : null })
+      .eq("id", countyId);
+    if (error) alert("更新县归属失败：" + error.message);
+    else await loadAll();
+  }
+
   function countiesOfCountry(cid: string) {
     return prefectures.filter(p => p.country_id === cid);
   }
@@ -179,6 +190,8 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
 
         {filteredPrefectures.map(p => {
           const list = countiesByPrefecture(p.id);
+          const prefExpanded = expandedPrefecture === p.id;
+          const allCountryCounties = counties.filter(c => c.country_id === p.country_id);
           return (
             <div className="panel" key={p.id} style={{ marginTop: 12, background: "#0c1625" }}>
               <div className="panelhead">
@@ -191,7 +204,32 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
                 )}
               </div>
               {p.description && <div className="hint" style={{ marginBottom: 8 }}>{p.description}</div>}
-              {isAdmin && <div className="actions" style={{ marginTop: 0, marginBottom: 8 }}><button type="button" className="secondary" onClick={() => openNewCounty(p.id, p.country_id)}><Plus size={13} />在 {p.name} 下新建县</button></div>}
+              {isAdmin && (
+                <div className="actions" style={{ marginTop: 0, marginBottom: 8 }}>
+                  <button type="button" className="secondary" onClick={() => openNewCounty(p.id, p.country_id)}><Plus size={13} />在 {p.name} 下新建县</button>
+                  <button type="button" className="secondary" onClick={() => setExpandedPrefecture(prefExpanded ? null : p.id)}>
+                    {prefExpanded ? "收起县勾选" : "勾选此郡所辖县"}
+                  </button>
+                </div>
+              )}
+              {isAdmin && prefExpanded && (
+                <div style={{ marginBottom: 10, maxHeight: 200, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+                  {allCountryCounties.map(c => (
+                    <label key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4 }}>
+                      <input
+                        type="checkbox"
+                        checked={c.prefecture_id === p.id}
+                        onChange={e => toggleCountyPrefecture(c.id, p.id, e.target.checked)}
+                      />
+                      {c.name}
+                      <span className="hint">
+                        {c.prefecture_id === p.id ? "（当前郡）" : c.prefecture_id ? "（原属其他郡）" : "（未归属郡）"}
+                      </span>
+                    </label>
+                  ))}
+                  {!allCountryCounties.length && <div className="hint">该国家暂无县，先新建县。</div>}
+                </div>
+              )}
               {list.map(c => {
                 const cs = citiesOfCounty(c.id);
                 const expanded = expandedCounty === c.id;
