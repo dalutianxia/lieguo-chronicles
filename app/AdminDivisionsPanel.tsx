@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Landmark, Plus, Save, Trash2, X, MapPin, Building2 } from "lucide-react";
+import ShowMore from "./ShowMore";
 
 type CountryLite = { id: string; name: string };
 type Prefecture = { id: string; country_id: string; name: string; population: number; description: string | null };
@@ -188,7 +189,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
           </div>
         </div>
 
-        {filteredPrefectures.map(p => {
+        <ShowMore items={filteredPrefectures} limit={6} render={(p: Prefecture) => {
           const list = countiesByPrefecture(p.id);
           const prefExpanded = expandedPrefecture === p.id;
           const allCountryCounties = counties.filter(c => c.country_id === p.country_id);
@@ -230,7 +231,8 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
                   {!allCountryCounties.length && <div className="hint">该国家暂无县，先新建县。</div>}
                 </div>
               )}
-              {list.map(c => {
+
+              <ShowMore items={list} limit={6} render={(c: County) => {
                 const cs = citiesOfCounty(c.id);
                 const expanded = expandedCounty === c.id;
                 return (
@@ -269,16 +271,16 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
                     )}
                   </div>
                 );
-              })}
+              }} />
               {!list.length && <div className="hint">该郡暂无县。</div>}
             </div>
           );
-        })}
+        }} />
 
         {!!countiesWithoutPref.length && (
           <div className="panel" style={{ marginTop: 16, background: "#0c1625" }}>
             <h2 style={{ fontSize: 15 }}>未归属郡的县</h2>
-            {countiesWithoutPref.map(c => (
+            <ShowMore items={countiesWithoutPref} limit={6} render={(c: County) => (
               <div className="listrow" key={c.id}>
                 <span><b>{c.name}</b> <span className="hint">{countryName(c.country_id)} · 人口 {Number(c.population || 0).toLocaleString("zh-CN")}</span></span>
                 {isAdmin && (
@@ -288,7 +290,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
                   </span>
                 )}
               </div>
-            ))}
+            )} />
           </div>
         )}
 
