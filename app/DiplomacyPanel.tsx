@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Handshake, Plus, Trash2, Save, X, Search, ScrollText } from "lucide-react";
+import ShowMore from "./ShowMore";
 
 type CountryLite = { id: string; name: string; flag_url?: string | null; government?: string | null };
 type Relation = {
@@ -36,7 +37,10 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
   const [relations, setRelations] = useState<Relation[]>([]);
   const [agreements, setAgreements] = useState<Agreement[]>([]);
   const [query, setQuery] = useState("");
+  const [agreementQuery, setAgreementQuery] = useState("");
   const [filterType, setFilterType] = useState("");
+  const [showAllRelations, setShowAllRelations] = useState(false);
+  const [showAllAgreements, setShowAllAgreements] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -59,7 +63,6 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
     description: ""
   });
   const [history, setHistory] = useState<any[]>([]);
-  const [notice, setNotice] = useState("");
 
   const nameOf = (id: string | null) => id ? (countries.find(c => c.id === id)?.name || "未知国家") : "多边 / 未指定";
 
@@ -85,30 +88,39 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
       .then(({ data }) => setHistory(data || []));
   }, []);
 
-  const stats = useMemo(() => {
-    return {
-      total: relations.length,
-      allies: relations.filter(r => ["盟友", "友好"].includes(r.relation_type) || r.military_status === "军事同盟").length,
-      hostile: relations.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || r.military_status === "军事冲突").length,
-      trade: relations.filter(r => r.trade_status !== "无贸易协定").length,
-      agreements: agreements.length,
-      activeAgreements: agreements.filter(a => a.status === "生效中").length
-    };
-  }, [relations, agreements]);
+  const stats = useMemo(() => ({
+    total: relations.length,
+    allies: relations.filter(r => ["盟友", "友好"].includes(r.relation_type) || r.military_status === "军事同盟").length,
+    hostile: relations.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || r.military_status === "军事冲突").length,
+    trade: relations.filter(r => r.trade_status !== "无贸易协定").length,
+    agreements: agreements.length,
+    activeAgreements: agreements.filter(a => a.status === "生效中").length
+  }), [relations, agreements]);
 
   const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
     return relations.filter(r => {
       const a = nameOf(r.country_a_id);
       const b = nameOf(r.country_b_id);
-      const hitQuery = !query || (a + " " + b + " " + (r.description || "")).toLowerCase().includes(query.toLowerCase());
+      const hitQuery = !q || (a + " " + b + " " + (r.description || "")).toLowerCase().includes(q);
       const hitType = !filterType || r.relation_type === filterType;
       return hitQuery && hitType;
     });
   }, [relations, query, filterType, countries]);
 
+  const filteredAgreements = useMemo(() => {
+    const q = agreementQuery.trim().toLowerCase();
+    return agreements.filter(a => {
+      const text = (a.name + " " + a.kind + " " + a.status + " " + (a.description || "") + " " + nameOf(a.country_a_id) + " " + nameOf(a.country_b_id)).toLowerCase();
+      return !q || text.includes(q);
+    });
+  }, [agreements, agreementQuery, countries]);
+
+  const visibleRelations = showAllRelations ? filtered : filtered.slice(0, 6);
+  const visibleAgreements = showAllAgreements ? filteredAgreements : filteredAgreements.slice(0, 6);
+
   function openNew() {
     setEditingId(null);
-    setNotice("");
     setForm({
       country_a_id: countries[0]?.id || "",
       country_b_id: countries[1]?.id || "",
@@ -122,7 +134,6 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
 
   function openEdit(r: Relation) {
     setEditingId(r.id);
-    setNotice("");
     setForm({
       country_a_id: r.country_a_id,
       country_b_id: r.country_b_id,
@@ -277,7 +288,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                 </tr>
               </thead>
               <tbody>
-                {filtered.map(r => (
+                {visibleRelations.map(r => (
                   <tr key={r.id}>
                     <td><b>{nameOf(r.country_a_id)}</b></td>
                     <td><span className="rel-badge" style={{ color: ["盟友","友好","贸易伙伴"].includes(r.relation_type) ? "#83c9a5" : ["敌对","交战","紧张"].includes(r.relation_type) ? "#f0a6ae" : ["附庸国","宗主国"].includes(r.relation_type) ? "#e7ca8d" : undefined }}>{r.relation_type}</span></td>
@@ -295,6 +306,9 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                     )}
                   </tr>
                 ))}
+                {filtered.length > 6 && (
+                  <tr><td colSpan={isAdmin ? 7 : 6}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllRelations(!showAllRelations)}>{showAllRelations ? "收起 ▲" : `展开其余 ${filtered.length - 6} 项 ▼`}</button></td></tr>
+                )}
               </tbody>
             </table>
           </div>
@@ -303,7 +317,10 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
         </>}
 
         {subTab === "agreements" && <>
-          <div className="tablewrap" style={{ marginTop: 14 }}>
+          <div className="toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
+            <div className="search"><Search size={15} /><input placeholder="搜索条约/组织/国家" value={agreementQuery} onChange={e => setAgreementQuery(e.target.value)} /></div>
+          </div>
+          <div className="tablewrap">
             <table>
               <thead>
                 <tr>
@@ -317,7 +334,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                 </tr>
               </thead>
               <tbody>
-                {agreements.map(a => (
+                {visibleAgreements.map(a => (
                   <tr key={a.id}>
                     <td><span className="rel-badge">{a.kind}</span></td>
                     <td><b>{a.name}</b></td>
@@ -335,27 +352,32 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                     )}
                   </tr>
                 ))}
+                {filteredAgreements.length > 6 && (
+                  <tr><td colSpan={isAdmin ? 7 : 6}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllAgreements(!showAllAgreements)}>{showAllAgreements ? "收起 ▲" : `展开其余 ${filteredAgreements.length - 6} 项 ▼`}</button></td></tr>
+                )}
               </tbody>
             </table>
           </div>
-          {!agreements.length && <div className="empty"><ScrollText size={26} /><span>暂无条约或国际组织记录</span></div>}
+          {!filteredAgreements.length && <div className="empty"><ScrollText size={26} /><span>暂无条约或国际组织记录</span></div>}
         </>}
       </div>
 
-      <div className="panel" style={{ marginTop: 16 }}>
-        <h2>最近外交历史</h2>
-        {history.map(h => (
-          <div className="timeline" key={h.id}>
-            <i />
-            <div>
-              <b>{h.title}</b>
-              <small>{h.event_date || "日期未设"}</small>
-              <p>{h.body}</p>
+      {isAdmin && (
+        <div className="panel" style={{ marginTop: 16 }}>
+          <h2>最近外交历史</h2>
+          <ShowMore items={history} limit={6} render={(h: any) => (
+            <div className="timeline" key={h.id}>
+              <i />
+              <div>
+                <b>{h.title}</b>
+                <small>{h.event_date || "日期未设"}</small>
+                <p>{h.body}</p>
+              </div>
             </div>
-          </div>
-        ))}
-        {!history.length && <div className="hint">暂无外交历史记录。</div>}
-      </div>
+          )} />
+          {!history.length && <div className="hint">暂无外交历史记录。</div>}
+        </div>
+      )}
 
       {showForm && (
         <div className="modalback">
@@ -398,8 +420,6 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
             <label className="field">说明 / 条约内容
               <textarea rows={3} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="例如：签署互不侵犯条约，开放边境贸易。" />
             </label>
-
-            {notice && <div className="notice">{notice}</div>}
 
             <div className="actions">
               <button className="gold" type="submit"><Save size={14} />保存外交关系</button>
