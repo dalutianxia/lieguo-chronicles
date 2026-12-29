@@ -7,6 +7,7 @@ import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
 import MilitaryPanel from "./MilitaryPanel";
 import CitiesPanel from "./CitiesPanel";
+import AdminDivisionsPanel from "./AdminDivisionsPanel";
 
 type Country = {
   id: string; name: string; capital: string | null; government: string | null; leader: string | null;
@@ -25,7 +26,7 @@ const blank = {
 
 const nav = [
   ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2],
-  ["map", "世界地图", Map], ["cities", "城市系统", MapPin],
+ ["map", "世界地图", Map], ["cities", "城市系统", MapPin], ["divisions", "郡县行政区划", Landmark],
   ["economy", "财政经济", Coins], ["society", "人口社会", Users], ["military", "军事国防", Shield],
   ["diplomacy", "外交中心", Handshake], ["history", "历史档案", ScrollText], ["settings", "系统设置", Settings]
 ] as const;
@@ -358,7 +359,7 @@ export default function Home() {
     <div className="layout">
       <aside className={mobileNav ? "open" : ""}>
         <div className="navlabel">世界管理</div>
-        {nav.map(([id, label, Icon]) => (
+          {nav.filter(([id]) => id !== "history" || isAdmin).map(([id, label, Icon]) => ( (
           <button key={id} className={page === id ? "navitem active" : "navitem"} onClick={() => { setPage(id); setMobileNav(false); }}>
             <Icon size={17} />{label}
           </button>
@@ -405,13 +406,15 @@ export default function Home() {
               <div className="panelhead"><h2>国家名录</h2><button className="textbtn" onClick={() => setPage("countries")}>查看全部 →</button></div>
               <CountryTable rows={countries.slice(0, 7)} onSelect={c => { setSelected(c); setPage("countries"); }} money={money} />
             </div>
-            <div className="panel">
-              <div className="panelhead"><h2>最近历史</h2><button className="textbtn" onClick={() => setPage("history")}>完整档案 →</button></div>
-              {events.slice(0, 5).map(e => (
-                <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small></div></div>
-              ))}
-              {!events.length && <Empty text="尚无历史事件记录" />}
-            </div>
+                      {isAdmin && (
+              <div className="panel">
+                <div className="panelhead"><h2>最近历史</h2><button className="textbtn" onClick={() => setPage("history")}>完整档案 →</button></div>
+                {events.slice(0, 5).map(e => (
+                  <div className="timeline" key={e.id}><i /><div><b>{e.title}</b><small>{e.event_date || "日期未设"} · {e.country_name || "大陆整体"}</small></div></div>
+                ))}
+                {!events.length && <Empty text="尚无历史事件记录" />}
+              </div>
+            )}
           </div>
           <div className="panel map-preview">
             <div className="panelhead"><h2>大陆地图</h2><button className="textbtn" onClick={() => setPage("map")}>打开地图工作台 →</button></div>
@@ -570,8 +573,8 @@ export default function Home() {
 
         {page === "military" && <MilitaryPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
         {page === "diplomacy" && <DiplomacyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
-
-        {page === "history" && <div className="columns">
+        {page === "history" && isAdmin &&              <div className="columns">
+                  {page === "history" && !isAdmin && <div className="panel"><Empty text="历史档案仅管理员可查看" /></div>}
           <div className="panel">
             <h2>历史时间线</h2>
             <div className="toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
