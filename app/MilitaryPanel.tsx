@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Shield, Plus, Trash2, Save, X, Swords } from "lucide-react";
+import { Shield, Plus, Trash2, Save, X, Swords, Search } from "lucide-react";
 
 type CountryLite = { id: string; name: string; tech_level?: number; fortification?: number; population?: number; gdp?: number; treasury?: number };
 type Force = { id: string; country_id: string; branch: string; name: string; personnel: number; commander: string | null; status: string; description: string | null; supply?: number; training?: number };
@@ -33,6 +33,11 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
   const [showRules, setShowRules] = useState(false);
   const [tab, setTab] = useState<"forces" | "equipment" | "budgets" | "conflicts" | "war">("forces");
   const [filterCountry, setFilterCountry] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [showAllForces, setShowAllForces] = useState(false);
+  const [showAllEquipment, setShowAllEquipment] = useState(false);
+  const [showAllBudgets, setShowAllBudgets] = useState(false);
+  const [showAllConflicts, setShowAllConflicts] = useState(false);
   const [modal, setModal] = useState<"" | "force" | "equipment" | "budget" | "conflict">("");
   const [editing, setEditing] = useState<string | null>(null);
   const [forceForm, setForceForm] = useState({ country_id: "", branch: "陆军", name: "", personnel: 0, commander: "", status: "现役", description: "", supply: 80, training: 60 });
@@ -76,6 +81,33 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
     totalConflicts: conflicts.length,
     activeConflicts: conflicts.filter(c => c.status === "进行中" || c.status === "僵持").length
   }), [forces, equipment, budgets, conflicts]);
+
+  const q = searchQuery.trim().toLowerCase();
+  const fList = forces.filter(f => {
+    const hitCountry = !filterCountry || f.country_id === filterCountry;
+    const hitQ = !q || (nameOf(f.country_id) + " " + f.branch + " " + f.name + " " + (f.commander || "") + " " + (f.description || "")).toLowerCase().includes(q);
+    return hitCountry && hitQ;
+  });
+  const eList = equipment.filter(x => {
+    const hitCountry = !filterCountry || x.country_id === filterCountry;
+    const hitQ = !q || (nameOf(x.country_id) + " " + x.name + " " + x.category + " " + x.status + " " + (x.description || "")).toLowerCase().includes(q);
+    return hitCountry && hitQ;
+  });
+  const bList = budgets.filter(b => {
+    const hitCountry = !filterCountry || b.country_id === filterCountry;
+    const hitQ = !q || (nameOf(b.country_id) + " " + b.year + " " + (b.description || "")).toLowerCase().includes(q);
+    return hitCountry && hitQ;
+  });
+  const cList = conflicts.filter(c => {
+    const hitCountry = !filterCountry || c.attacker_id === filterCountry || c.defender_id === filterCountry;
+    const hitQ = !q || (c.name + " " + (c.description || "") + " " + nameOf(c.attacker_id) + " " + nameOf(c.defender_id)).toLowerCase().includes(q);
+    return hitCountry && hitQ;
+  });
+
+  const visibleForces = showAllForces ? fList : fList.slice(0, 6);
+  const visibleEquipment = showAllEquipment ? eList : eList.slice(0, 6);
+  const visibleBudgets = showAllBudgets ? bList : bList.slice(0, 6);
+  const visibleConflicts = showAllConflicts ? cList : cList.slice(0, 6);
 
   function openForce(f?: Force) {
     setEditing(f?.id || null);
@@ -397,10 +429,13 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <button className={tab === "conflicts" ? "gold" : "secondary"} onClick={() => setTab("conflicts")}>军事冲突</button>
             <button className={tab === "war" ? "gold" : "secondary"} onClick={() => setTab("war")}><Swords size={14} />战争推演</button>
             {tab !== "war" && (
-              <select value={filterCountry} onChange={e => setFilterCountry(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
-                <option value="">全部国家</option>
-                {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <>
+                <select value={filterCountry} onChange={e => setFilterCountry(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+                  <option value="">全部国家</option>
+                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+                <div className="search"><Search size={15} /><input placeholder="搜索国家/名称/说明" value={searchQuery} onChange={e => setSearchQuery(e.target.value)} /></div>
+              </>
             )}
             {isAdmin && tab === "forces" && <button className="gold" onClick={() => openForce()}><Plus size={14} />新增部队</button>}
             {isAdmin && tab === "equipment" && <button className="gold" onClick={() => openEquip()}><Plus size={14} />新增装备</button>}
@@ -414,7 +449,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>国家</th><th>军种</th><th>部队名称</th><th>兵力</th><th>粮草</th><th>训练</th><th>指挥官</th><th>状态</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {forces.filter(f => !filterCountry || f.country_id === filterCountry).map(f => (
+                {visibleForces.map(f => (
                   <tr key={f.id}>
                     <td><b>{nameOf(f.country_id)}</b></td>
                     <td>{f.branch}</td>
@@ -428,9 +463,12 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openForce(f)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteForce(f.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
+                {fList.length > 6 && (
+                  <tr><td colSpan={isAdmin ? 10 : 9}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllForces(!showAllForces)}>{showAllForces ? "收起 ▲" : `展开其余 ${fList.length - 6} 项 ▼`}</button></td></tr>
+                )}
               </tbody>
             </table>
-            {!forces.length && <div className="empty"><Shield size={26} /><span>暂无军队组织记录</span></div>}
+            {!fList.length && <div className="empty"><Shield size={26} /><span>暂无军队组织记录</span></div>}
           </div>
         )}
 
@@ -439,7 +477,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>国家</th><th>装备名称</th><th>类别</th><th>数量</th><th>状态</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {equipment.filter(x => !filterCountry || x.country_id === filterCountry).map(x => (
+                {visibleEquipment.map(x => (
                   <tr key={x.id}>
                     <td><b>{nameOf(x.country_id)}</b></td>
                     <td>{x.name}</td>
@@ -450,9 +488,12 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openEquip(x)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteEquip(x.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
+                {eList.length > 6 && (
+                  <tr><td colSpan={isAdmin ? 7 : 6}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllEquipment(!showAllEquipment)}>{showAllEquipment ? "收起 ▲" : `展开其余 ${eList.length - 6} 项 ▼`}</button></td></tr>
+                )}
               </tbody>
             </table>
-            {!equipment.length && <div className="empty"><Shield size={26} /><span>暂无装备档案</span></div>}
+            {!eList.length && <div className="empty"><Shield size={26} /><span>暂无装备档案</span></div>}
           </div>
         )}
 
@@ -461,7 +502,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>国家</th><th>年度</th><th>批准预算</th><th>实际支出</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {budgets.filter(b => !filterCountry || b.country_id === filterCountry).map(b => (
+                {visibleBudgets.map(b => (
                   <tr key={b.id}>
                     <td><b>{nameOf(b.country_id)}</b></td>
                     <td>{b.year}</td>
@@ -471,9 +512,12 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openBudget(b)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteBudget(b.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
+                {bList.length > 6 && (
+                  <tr><td colSpan={isAdmin ? 6 : 5}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllBudgets(!showAllBudgets)}>{showAllBudgets ? "收起 ▲" : `展开其余 ${bList.length - 6} 项 ▼`}</button></td></tr>
+                )}
               </tbody>
             </table>
-            {!budgets.length && <div className="empty"><Shield size={26} /><span>暂无国防预算记录</span></div>}
+            {!bList.length && <div className="empty"><Shield size={26} /><span>暂无国防预算记录</span></div>}
           </div>
         )}
 
@@ -482,7 +526,7 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
             <table>
               <thead><tr><th>冲突名称</th><th>进攻方</th><th>防御方</th><th>状态</th><th>起止</th><th>伤亡（攻/守）</th><th>说明</th>{isAdmin && <th>操作</th>}</tr></thead>
               <tbody>
-                {conflicts.filter(c => !filterCountry || c.attacker_id === filterCountry || c.defender_id === filterCountry).map(c => (
+                {visibleConflicts.map(c => (
                   <tr key={c.id}>
                     <td><b>{c.name}</b></td>
                     <td>{nameOf(c.attacker_id)}</td>
@@ -494,9 +538,12 @@ export default function MilitaryPanel({ countries, isAdmin, onReload }: { countr
                     {isAdmin && <td><div style={{ display: "flex", gap: 6 }}><button className="secondary" style={{ padding: "5px 8px" }} onClick={() => openConflict(c)}><Save size={13} /></button><button className="danger" style={{ padding: "5px 8px" }} onClick={() => deleteConflict(c.id)}><Trash2 size={13} /></button></div></td>}
                   </tr>
                 ))}
+                {cList.length > 6 && (
+                  <tr><td colSpan={isAdmin ? 8 : 7}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllConflicts(!showAllConflicts)}>{showAllConflicts ? "收起 ▲" : `展开其余 ${cList.length - 6} 项 ▼`}</button></td></tr>
+                )}
               </tbody>
             </table>
-            {!conflicts.length && <div className="empty"><Shield size={26} /><span>暂无军事冲突记录</span></div>}
+            {!cList.length && <div className="empty"><Shield size={26} /><span>暂无军事冲突记录</span></div>}
           </div>
         )}
 
