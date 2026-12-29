@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { Handshake, Plus, Trash2, Save, X, Search, ScrollText } from "lucide-react";
-import ShowMore from "./ShowMore";
 
 type CountryLite = { id: string; name: string; flag_url?: string | null; government?: string | null };
 type Relation = {
@@ -37,10 +36,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
   const [relations, setRelations] = useState<Relation[]>([]);
   const [agreements, setAgreements] = useState<Agreement[]>([]);
   const [query, setQuery] = useState("");
-  const [agreementQuery, setAgreementQuery] = useState("");
   const [filterType, setFilterType] = useState("");
-  const [showAllRelations, setShowAllRelations] = useState(false);
-  const [showAllAgreements, setShowAllAgreements] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
@@ -51,6 +47,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
     military_status: "和平",
     description: ""
   });
+  const [bIds, setBIds] = useState<string[]>([]);
   const [showAgreementForm, setShowAgreementForm] = useState(false);
   const [editingAgreementId, setEditingAgreementId] = useState<string | null>(null);
   const [agreementForm, setAgreementForm] = useState({
@@ -63,6 +60,8 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
     description: ""
   });
   const [history, setHistory] = useState<any[]>([]);
+  const [notice, setNotice] = useState("");
+  const [saving, setSaving] = useState(false);
 
   const nameOf = (id: string | null) => id ? (countries.find(c => c.id === id)?.name || "未知国家") : "多边 / 未指定";
 
@@ -88,52 +87,45 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
       .then(({ data }) => setHistory(data || []));
   }, []);
 
-  const stats = useMemo(() => ({
-    total: relations.length,
-    allies: relations.filter(r => ["盟友", "友好"].includes(r.relation_type) || r.military_status === "军事同盟").length,
-    hostile: relations.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || r.military_status === "军事冲突").length,
-    trade: relations.filter(r => r.trade_status !== "无贸易协定").length,
-    agreements: agreements.length,
-    activeAgreements: agreements.filter(a => a.status === "生效中").length
-  }), [relations, agreements]);
+  const stats = useMemo(() => {
+    return {
+      total: relations.length,
+      allies: relations.filter(r => ["盟友", "友好"].includes(r.relation_type) || r.military_status === "军事同盟").length,
+      hostile: relations.filter(r => ["敌对", "紧张", "交战"].includes(r.relation_type) || r.military_status === "军事冲突").length,
+      trade: relations.filter(r => r.trade_status !== "无贸易协定").length,
+      agreements: agreements.length,
+      activeAgreements: agreements.filter(a => a.status === "生效中").length
+    };
+  }, [relations, agreements]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return relations.filter(r => {
       const a = nameOf(r.country_a_id);
       const b = nameOf(r.country_b_id);
-      const hitQuery = !q || (a + " " + b + " " + (r.description || "")).toLowerCase().includes(q);
+      const hitQuery = !query || (a + " " + b + " " + (r.description || "")).toLowerCase().includes(query.toLowerCase());
       const hitType = !filterType || r.relation_type === filterType;
       return hitQuery && hitType;
     });
   }, [relations, query, filterType, countries]);
 
-  const filteredAgreements = useMemo(() => {
-    const q = agreementQuery.trim().toLowerCase();
-    return agreements.filter(a => {
-      const text = (a.name + " " + a.kind + " " + a.status + " " + (a.description || "") + " " + nameOf(a.country_a_id) + " " + nameOf(a.country_b_id)).toLowerCase();
-      return !q || text.includes(q);
-    });
-  }, [agreements, agreementQuery, countries]);
-
-  const visibleRelations = showAllRelations ? filtered : filtered.slice(0, 6);
-  const visibleAgreements = showAllAgreements ? filteredAgreements : filteredAgreements.slice(0, 6);
-
   function openNew() {
     setEditingId(null);
+    setNotice("");
     setForm({
       country_a_id: countries[0]?.id || "",
-      country_b_id: countries[1]?.id || "",
+      country_b_id: "",
       relation_type: "中立",
       trade_status: "无贸易协定",
       military_status: "和平",
       description: ""
     });
+    setBIds([]);
     setShowForm(true);
   }
 
   function openEdit(r: Relation) {
     setEditingId(r.id);
+    setNotice("");
     setForm({
       country_a_id: r.country_a_id,
       country_b_id: r.country_b_id,
@@ -142,42 +134,73 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
       military_status: r.military_status,
       description: r.description || ""
     });
+    setBIds([r.country_b_id]);
     setShowForm(true);
+  }
+
+  function toggleB(id: string, checked: boolean) {
+    setBIds(prev => checked ? Array.from(new Set([...prev, id])) : prev.filter(x => x !== id));
   }
 
   async function saveRelation(e: any) {
     e.preventDefault();
-    if (!form.country_a_id || !form.country_b_id) return alert("请选择两个国家");
-    if (form.country_a_id === form.country_b_id) return alert("不能选择同一个国家");
-
-    const payload = {
-      ...form,
+    if (!form.country_a_id) return alert("请选择国家 A");
+    setSaving(true);
+    setNotice("");
+    const base = {
+      country_a_id: form.country_a_id,
+      relation_type: form.relation_type,
+      trade_status: form.trade_status,
+      military_status: form.military_status,
       description: form.description || "",
       updated_at: new Date().toISOString()
     };
 
-    let targetId = editingId;
-    if (!targetId) {
-      const { data: e1 } = await supabase.from("diplomatic_relations").select("id").eq("country_a_id", form.country_a_id).eq("country_b_id", form.country_b_id).maybeSingle();
-      const { data: e2 } = await supabase.from("diplomatic_relations").select("id").eq("country_a_id", form.country_b_id).eq("country_b_id", form.country_a_id).maybeSingle();
-      targetId = e1?.id || e2?.id || null;
-    }
+    try {
+      if (editingId) {
+        if (!form.country_b_id) throw new Error("请选择国家 B");
+        if (form.country_b_id === form.country_a_id) throw new Error("不能选择同一个国家");
+        const { error } = await supabase.from("diplomatic_relations").update({ ...base, country_b_id: form.country_b_id }).eq("id", editingId);
+        if (error) throw error;
+      } else {
+        const targets = bIds.filter(id => id !== form.country_a_id);
+        if (!targets.length) throw new Error("请至少勾选一个国家 B");
 
-    let error;
-    if (targetId) {
-      ({ error } = await supabase.from("diplomatic_relations").update(payload).eq("id", targetId));
-    } else {
-      ({ error } = await supabase.from("diplomatic_relations").insert(payload));
-    }
+        for (const b of targets) {
+          const { data: e1 } = await supabase
+            .from("diplomatic_relations")
+            .select("id")
+            .eq("country_a_id", form.country_a_id)
+            .eq("country_b_id", b)
+            .maybeSingle();
+          const { data: e2 } = await supabase
+            .from("diplomatic_relations")
+            .select("id")
+            .eq("country_a_id", b)
+            .eq("country_b_id", form.country_a_id)
+            .maybeSingle();
+          const existing = e1?.id || e2?.id || null;
 
-    if (error) {
-      alert("保存失败：" + error.message);
-      return;
+          if (existing) {
+            const { error } = await supabase.from("diplomatic_relations").update(base).eq("id", existing);
+            if (error) throw error;
+          } else {
+            const { error } = await supabase.from("diplomatic_relations").insert({ ...base, country_b_id: b });
+            if (error) throw error;
+          }
+        }
+      }
+
+      setShowForm(false);
+      setEditingId(null);
+      setBIds([]);
+      await loadRelations();
+      await onReload();
+    } catch (err: any) {
+      alert("保存失败：" + (err?.message || String(err)));
+    } finally {
+      setSaving(false);
     }
-    setShowForm(false);
-    setEditingId(null);
-    await loadRelations();
-    await onReload();
   }
 
   async function deleteRelation(id: string) {
@@ -288,7 +311,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                 </tr>
               </thead>
               <tbody>
-                {visibleRelations.map(r => (
+                {filtered.map(r => (
                   <tr key={r.id}>
                     <td><b>{nameOf(r.country_a_id)}</b></td>
                     <td><span className="rel-badge" style={{ color: ["盟友","友好","贸易伙伴"].includes(r.relation_type) ? "#83c9a5" : ["敌对","交战","紧张"].includes(r.relation_type) ? "#f0a6ae" : ["附庸国","宗主国"].includes(r.relation_type) ? "#e7ca8d" : undefined }}>{r.relation_type}</span></td>
@@ -306,9 +329,6 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                     )}
                   </tr>
                 ))}
-                {filtered.length > 6 && (
-                  <tr><td colSpan={isAdmin ? 7 : 6}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllRelations(!showAllRelations)}>{showAllRelations ? "收起 ▲" : `展开其余 ${filtered.length - 6} 项 ▼`}</button></td></tr>
-                )}
               </tbody>
             </table>
           </div>
@@ -317,10 +337,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
         </>}
 
         {subTab === "agreements" && <>
-          <div className="toolbar" style={{ marginTop: 0, marginBottom: 12 }}>
-            <div className="search"><Search size={15} /><input placeholder="搜索条约/组织/国家" value={agreementQuery} onChange={e => setAgreementQuery(e.target.value)} /></div>
-          </div>
-          <div className="tablewrap">
+          <div className="tablewrap" style={{ marginTop: 14 }}>
             <table>
               <thead>
                 <tr>
@@ -334,7 +351,7 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                 </tr>
               </thead>
               <tbody>
-                {visibleAgreements.map(a => (
+                {agreements.map(a => (
                   <tr key={a.id}>
                     <td><span className="rel-badge">{a.kind}</span></td>
                     <td><b>{a.name}</b></td>
@@ -352,20 +369,17 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                     )}
                   </tr>
                 ))}
-                {filteredAgreements.length > 6 && (
-                  <tr><td colSpan={isAdmin ? 7 : 6}><button type="button" className="secondary" style={{ marginTop: 6, padding: "4px 10px", fontSize: 12 }} onClick={() => setShowAllAgreements(!showAllAgreements)}>{showAllAgreements ? "收起 ▲" : `展开其余 ${filteredAgreements.length - 6} 项 ▼`}</button></td></tr>
-                )}
               </tbody>
             </table>
           </div>
-          {!filteredAgreements.length && <div className="empty"><ScrollText size={26} /><span>暂无条约或国际组织记录</span></div>}
+          {!agreements.length && <div className="empty"><ScrollText size={26} /><span>暂无条约或国际组织记录</span></div>}
         </>}
       </div>
 
       {isAdmin && (
         <div className="panel" style={{ marginTop: 16 }}>
           <h2>最近外交历史</h2>
-          <ShowMore items={history} limit={6} render={(h: any) => (
+          {history.map(h => (
             <div className="timeline" key={h.id}>
               <i />
               <div>
@@ -374,16 +388,16 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                 <p>{h.body}</p>
               </div>
             </div>
-          )} />
+          ))}
           {!history.length && <div className="hint">暂无外交历史记录。</div>}
         </div>
       )}
 
       {showForm && (
         <div className="modalback">
-          <form className="modal" style={{ width: "min(560px,100%)" }} onSubmit={saveRelation}>
+          <form className="modal" style={{ width: "min(600px,100%)" }} onSubmit={saveRelation}>
             <div className="panelhead">
-              <h2>{editingId ? "编辑外交关系" : "新增外交关系"}</h2>
+              <h2>{editingId ? "编辑外交关系" : "新增外交关系（可多选国家）"}</h2>
               <button type="button" className="textbtn" onClick={() => setShowForm(false)}><X size={16} /></button>
             </div>
 
@@ -394,12 +408,28 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
                   {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
               </label>
-              <label className="field">国家 B
-                <select value={form.country_b_id} onChange={e => setForm({ ...form, country_b_id: e.target.value })}>
-                  <option value="">请选择</option>
-                  {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </label>
+
+              {editingId ? (
+                <label className="field">国家 B
+                  <select value={form.country_b_id} onChange={e => setForm({ ...form, country_b_id: e.target.value })}>
+                    <option value="">请选择</option>
+                    {countries.filter(c => c.id !== form.country_a_id).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </label>
+              ) : (
+                <div className="field">国家 B（可多选）
+                  <div style={{ maxHeight: 160, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+                    {countries.filter(c => c.id !== form.country_a_id).map(c => (
+                      <label key={c.id} style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 4 }}>
+                        <input type="checkbox" checked={bIds.includes(c.id)} onChange={e => toggleB(c.id, e.target.checked)} />
+                        {c.name}
+                      </label>
+                    ))}
+                    {countries.filter(c => c.id !== form.country_a_id).length === 0 && <div className="hint">暂无其他国家</div>}
+                  </div>
+                </div>
+              )}
+
               <label className="field">政治/总体关系
                 <select value={form.relation_type} onChange={e => setForm({ ...form, relation_type: e.target.value })}>
                   {relTypes.map(t => <option key={t} value={t}>{t}</option>)}
@@ -421,8 +451,10 @@ export default function DiplomacyPanel({ countries, isAdmin, onReload }: { count
               <textarea rows={3} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="例如：签署互不侵犯条约，开放边境贸易。" />
             </label>
 
+            {notice && <div className="notice">{notice}</div>}
+
             <div className="actions">
-              <button className="gold" type="submit"><Save size={14} />保存外交关系</button>
+              <button className="gold" type="submit" disabled={saving}><Save size={14} />{saving ? "保存中…" : "保存外交关系"}</button>
               <button type="button" className="secondary" onClick={() => setShowForm(false)}>取消</button>
             </div>
           </form>
