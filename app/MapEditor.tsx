@@ -52,6 +52,11 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [counties, setCounties] = useState<County[]>([]);
   const [cities, setCities] = useState<City[]>([]);
   const [mode, setMode] = useState<ModeId>("view_country");
+
+  const [selectedViewCountryIds, setSelectedViewCountryIds] = useState<string[]>([]);
+  const [selectedViewPrefIds, setSelectedViewPrefIds] = useState<string[]>([]);
+  const [selectedViewCountyIds, setSelectedViewCountyIds] = useState<string[]>([]);
+
   const [targetCountryId, setTargetCountryId] = useState("");
   const [targetPrefId, setTargetPrefId] = useState("");
   const [targetCountyId, setTargetCountyId] = useState("");
@@ -223,9 +228,36 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     setMapImage(url);
   }
 
+  function toggleViewCountry(id: string) {
+    setSelectedViewCountryIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  }
+  function toggleViewPref(id: string) {
+    setSelectedViewPrefIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  }
+  function toggleViewCounty(id: string) {
+    setSelectedViewCountyIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+  }
+
   const targetPrefs = useMemo(() => prefectures.filter(p => !targetCountryId || p.country_id === targetCountryId), [prefectures, targetCountryId]);
   const targetCounties = useMemo(() => counties.filter(c => !targetCountryId || c.country_id === targetCountryId), [counties, targetCountryId]);
   const targetCities = useMemo(() => cities.filter(c => !targetCountryId || c.country_id === targetCountryId), [cities, targetCountryId]);
+
+  const visibleTerritories = useMemo(() => {
+    if (selectedViewCountryIds.length === 0) return territories;
+    return territories.filter(t => selectedViewCountryIds.includes(t.country_id));
+  }, [territories, selectedViewCountryIds]);
+
+  const visiblePrefs = useMemo(() => {
+    const list = prefectures.filter(p => p.points && p.points.length >= 3);
+    if (selectedViewPrefIds.length === 0) return list;
+    return list.filter(p => selectedViewPrefIds.includes(p.id));
+  }, [prefectures, selectedViewPrefIds]);
+
+  const visibleCounties = useMemo(() => {
+    const list = counties.filter(c => c.points && c.points.length >= 3);
+    if (selectedViewCountyIds.length === 0) return list;
+    return list.filter(c => selectedViewCountyIds.includes(c.id));
+  }, [counties, selectedViewCountyIds]);
 
   const viewW = 1000 / zoom, viewH = 600 / zoom;
   const hasTargetCountryTerritory = isEditCountry && targetCountryId && territories.some(t => t.country_id === targetCountryId);
@@ -258,6 +290,51 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
             </button>
           ))}
         </div>
+
+        {mode === "view_country" && (
+          <div style={{ marginBottom: 8 }}>
+            <div className="hint" style={{ marginBottom: 4 }}>多选显示国家边界（再点一次取消，不选则显示全部）：</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+              {countries.map(c => (
+                <label key={c.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+                  <input type="checkbox" checked={selectedViewCountryIds.includes(c.id)} onChange={() => toggleViewCountry(c.id)} />
+                  {c.name}
+                </label>
+              ))}
+              {!countries.length && <div className="hint">暂无国家</div>}
+            </div>
+          </div>
+        )}
+
+        {mode === "view_prefecture" && (
+          <div style={{ marginBottom: 8 }}>
+            <div className="hint" style={{ marginBottom: 4 }}>多选显示郡边界（再点一次取消，不选则显示全部）：</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+              {prefectures.map(p => (
+                <label key={p.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+                  <input type="checkbox" checked={selectedViewPrefIds.includes(p.id)} onChange={() => toggleViewPref(p.id)} />
+                  {p.name}
+                </label>
+              ))}
+              {!prefectures.length && <div className="hint">暂无郡</div>}
+            </div>
+          </div>
+        )}
+
+        {mode === "view_county" && (
+          <div style={{ marginBottom: 8 }}>
+            <div className="hint" style={{ marginBottom: 4 }}>多选显示县边界（再点一次取消，不选则显示全部）：</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+              {counties.map(c => (
+                <label key={c.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+                  <input type="checkbox" checked={selectedViewCountyIds.includes(c.id)} onChange={() => toggleViewCounty(c.id)} />
+                  {c.name}
+                </label>
+              ))}
+              {!counties.length && <div className="hint">暂无县</div>}
+            </div>
+          </div>
+        )}
 
         {(isEditCountry || isEditPref || isEditCounty || isCityPlace) && isAdmin && (
           <div className="toolbar" style={{ marginBottom: 8 }}>
@@ -327,7 +404,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
         >
           {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
 
-          {(mode === "view_country" || mode === "edit_country" || mode === "city_view" || mode === "city_place") && territories.map(t => (
+          {mode === "view_country" && visibleTerritories.map(t => (
             <polygon key={"t" + t.id}
               points={(t.points || []).map(p => p.join(",")).join(" ")}
               fill={(t.color || "#c7a45c") + "55"}
@@ -335,18 +412,42 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               strokeWidth="2" />
           ))}
 
-          {(mode === "view_prefecture" || mode === "edit_prefecture") && prefectures.filter(p => p.points && p.points.length >= 3).map(p => (
-            <polygon key={"p" + p.id}
+          {(mode === "edit_country" || mode === "city_view" || mode === "city_place") && territories.map(t => (
+            <polygon key={"te" + t.id}
+              points={(t.points || []).map(p => p.join(",")).join(" ")}
+              fill={(t.color || "#c7a45c") + "33"}
+              stroke={t.color || "#d8bd80"}
+              strokeWidth="2" />
+          ))}
+
+          {mode === "view_prefecture" && visiblePrefs.map(p => (
+            <polygon key={"pv" + p.id}
               points={(p.points || []).map(pt => pt.join(",")).join(" ")}
               fill={(p.color || "#83c9a5") + "55"}
               stroke={p.color || "#83c9a5"}
               strokeWidth="2" />
           ))}
 
-          {(mode === "view_county" || mode === "edit_county") && counties.filter(c => c.points && c.points.length >= 3).map(c => (
-            <polygon key={"c" + c.id}
+          {mode === "edit_prefecture" && prefectures.filter(p => p.points && p.points.length >= 3).map(p => (
+            <polygon key={"pe" + p.id}
+              points={(p.points || []).map(pt => pt.join(",")).join(" ")}
+              fill={(p.color || "#83c9a5") + "33"}
+              stroke={p.color || "#83c9a5"}
+              strokeWidth="2" />
+          ))}
+
+          {mode === "view_county" && visibleCounties.map(c => (
+            <polygon key={"cv" + c.id}
               points={(c.points || []).map(pt => pt.join(",")).join(" ")}
               fill={(c.color || "#8ba8d4") + "55"}
+              stroke={c.color || "#8ba8d4"}
+              strokeWidth="2" />
+          ))}
+
+          {mode === "edit_county" && counties.filter(c => c.points && c.points.length >= 3).map(c => (
+            <polygon key={"ce" + c.id}
+              points={(c.points || []).map(pt => pt.join(",")).join(" ")}
+              fill={(c.color || "#8ba8d4") + "33"}
               stroke={c.color || "#8ba8d4"}
               strokeWidth="2" />
           ))}
