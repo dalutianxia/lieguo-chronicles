@@ -7,7 +7,7 @@ type CountryLite = { id: string; name: string };
 type Territory = { id: string; country_id: string; points: [number, number][]; color?: string | null };
 type Prefecture = { id: string; country_id: string; name: string; points?: [number, number][] | null; color?: string | null };
 type County = { id: string; country_id: string; prefecture_id?: string | null; name: string; points?: [number, number][] | null; color?: string | null };
-type City = { id: string; country_id: string; name: string; is_capital: boolean; population: number; economy: number; map_x?: number | null; map_y?: number | null };
+type City = { id: string; country_id: string; name: string; is_capital: boolean; population: number; economy: number; gdp?: number; map_x?: number | null; map_y?: number | null };
 
 const MODES = [
   ["view_country", "显示国家"],
@@ -161,10 +161,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     if (drawingRef.current) {
       drawingRef.current = false;
       setDrawing(false);
-      setPath(prev => {
-        if (prev.length < 3) return prev;
-        return rdp(prev, 4);
-      });
+      setPath(prev => prev.length < 3 ? prev : rdp(prev, 4));
     }
     dragRef.current = null;
   }
@@ -192,12 +189,18 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
   async function clearTarget() {
     if (!confirm("清除所选对象的地图边界？")) return;
-    if (isEditPref && targetPrefId) {
-      await supabase.from("prefectures").update({ points: null }).eq("id", targetPrefId);
+    if (isEditCountry && targetCountryId) {
+      const r = await supabase.from("territories").delete().eq("country_id", targetCountryId);
+      if (r.error) return alert("删除国界失败：" + r.error.message);
+    } else if (isEditPref && targetPrefId) {
+      const r = await supabase.from("prefectures").update({ points: null }).eq("id", targetPrefId);
+      if (r.error) return alert("清除郡界失败：" + r.error.message);
     } else if (isEditCounty && targetCountyId) {
-      await supabase.from("counties").update({ points: null }).eq("id", targetCountyId);
+      const r = await supabase.from("counties").update({ points: null }).eq("id", targetCountyId);
+      if (r.error) return alert("清除县界失败：" + r.error.message);
     } else return;
     await loadAll();
+    await onReload();
   }
 
   async function placeCity(p: [number, number]) {
@@ -225,6 +228,11 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const targetCities = useMemo(() => cities.filter(c => !targetCountryId || c.country_id === targetCountryId), [cities, targetCountryId]);
 
   const viewW = 1000 / zoom, viewH = 600 / zoom;
+  const hasTargetCountryTerritory = isEditCountry && targetCountryId && territories.some(t => t.country_id === targetCountryId);
+  const targetPref = prefectures.find(p => p.id === targetPrefId);
+  const targetCounty = counties.find(c => c.id === targetCountyId);
+  const hasTargetPref = isEditPref && targetPref && targetPref.points && targetPref.points.length >= 3;
+  const hasTargetCounty = isEditCounty && targetCounty && targetCounty.points && targetCounty.points.length >= 3;
 
   return (
     <div>
@@ -286,11 +294,11 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
                   <Save size={14} /> 保存边界{path.length > 0 ? `（${path.length} 点）` : ""}
                 </button>
                 <button type="button" className="secondary" onClick={() => setPath([])} disabled={!path.length}>
-                  <Trash2 size={14} /> 清空重画
+                  <Trash2 size={14} /> 清空当前未保存
                 </button>
-                {(isEditPref || isEditCounty) && (
-                  <button type="button" className="danger" onClick={clearTarget}>清除已有边界</button>
-                )}
+                <button type="button" className="danger" onClick={clearTarget} disabled={!(hasTargetCountryTerritory || hasTargetPref || hasTargetCounty)}>
+                  <Trash2 size={14} /> 删除已保存边界
+                </button>
               </>
             )}
 
@@ -371,7 +379,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
             const cx = Number(c.map_x), cy = Number(c.map_y);
             return (
               <g>
-                <rect x={cx + 8} y={cy - 34} width="160" height="34" rx="4" fill="#0d1727" stroke="#d7b56e" />
+                <rect x={cx + 8} y={cy - 34} width="180" height="34" rx="4" fill="#0d1727" stroke="#d7b56e" />
                 <text x={cx + 14} y={cy - 20} fill="#e7ca8d" fontSize="11" fontWeight="600">
                   {c.name}{c.is_capital ? "（首都）" : ""}
                 </text>
