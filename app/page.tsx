@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2, MapPin } from "lucide-react";
+import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2, MapPin } from "lucide-react";Banknote;
 import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
 import MilitaryPanel from "./MilitaryPanel";
 import CitiesPanel from "./CitiesPanel";
 import AdminDivisionsPanel from "./AdminDivisionsPanel";
+import CurrencyPanel from "./CurrencyPanel";
 import MapEditor from "./MapEditor";
 import ShowMore from "./ShowMore";
 
@@ -30,7 +31,7 @@ const blank = {
 const nav = [
   ["overview", "世界总览", Globe2], ["countries", "国家管理", Flag], ["panels", "国家面板", Building2],
   ["map", "世界地图", Map], ["cities", "城市系统", MapPin], ["divisions", "郡县行政区划", Landmark],
-  ["economy", "财政经济", Coins], ["society", "人口社会", Users], ["military", "军事国防", Shield],
+  ["economy", "财政经济", Coins],["currency", "货币系统", Banknote], ["society", "人口社会", Users], ["military", "军事国防", Shield],
   ["diplomacy", "外交中心", Handshake], ["history", "历史档案", ScrollText], ["settings", "系统设置", Settings]
 ] as const;
 
@@ -503,7 +504,7 @@ export default function Home() {
         </div>}
 
               {page === "map" && <MapEditor countries={countries} isAdmin={isAdmin} onReload={load} />}
-
+        {page === "currency" && <CurrencyPanel countries={countries} isAdmin={isAdmin} onReload={load} />}
         {page === "economy" && <div className="panel">
           <h2>财政经济总览</h2>
           <div className="stats compact">
