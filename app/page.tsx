@@ -8,6 +8,7 @@ import DiplomacyPanel from "./DiplomacyPanel";
 import MilitaryPanel from "./MilitaryPanel";
 import CitiesPanel from "./CitiesPanel";
 import AdminDivisionsPanel from "./AdminDivisionsPanel";
+import MapEditor from "./MapEditor";
 import ShowMore from "./ShowMore";
 
 type Country = {
@@ -501,88 +502,7 @@ export default function Home() {
           </div>
         </div>}
 
-        {page === "map" && <>
-          <div className="panel maptools">
-            <div className="panelhead">
-              <h2>世界地图工作台</h2>
-              <span className="hint">底图上传 · 国家区域绘制 · 支持缩放、拖动、撤销与颜色</span>
-            </div>
-            {isAdmin && <div className="toolbar">
-              <label className="gold uploadbtn"><Upload size={15} />上传地图底图<input type="file" accept="image/*" onChange={e => e.target.files?.[0] && uploadMap(e.target.files[0])} /></label>
-              <select value={mapCountry} onChange={e => setMapCountry(e.target.value)}>
-                <option value="">选择绘制国家</option>
-                {countries.map(c => <option value={c.id} key={c.id}>{c.name}</option>)}
-              </select>
-              <input type="color" value={mapColor} onChange={e => setMapColor(e.target.value)} title="区域颜色" style={{ width: 38, height: 34, padding: 0, border: "1px solid var(--line)", borderRadius: 6, background: "#0b1524" }} />
-              <button className={drawMode ? "gold" : "secondary"} onClick={() => { setDrawMode(!drawMode); setPanMode(false); setDraft([]); }}>
-                {drawMode ? "退出绘制" : "开始绘制国界"}
-              </button>
-              <button className={panMode ? "gold" : "secondary"} onClick={() => { setPanMode(!panMode); setDrawMode(false); }}>
-                {panMode ? "退出拖动" : "拖动地图"}
-              </button>
-              <button className="secondary" onClick={() => changeZoom(0.5)}>放大 +</button>
-              <button className="secondary" onClick={() => changeZoom(-0.5)}>缩小 −</button>
-              <button className="secondary" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}>复位</button>
-              {drawMode && <>
-                <button className="secondary" onClick={() => setDraft(d => d.slice(0, -1))} disabled={!draft.length}>撤销上一点</button>
-                <button className="secondary" onClick={() => setDraft([])} disabled={!draft.length}>清空重画</button>
-                <button className="gold" onClick={saveTerritory}>完成并保存区域</button>
-              </>}
-            </div>}
-          </div>
-          <div className="panel mapcanvas">
-            <svg
-              viewBox={`${pan.x} ${pan.y} ${1000 / zoom} ${600 / zoom}`}
-              style={{ touchAction: drawMode || panMode ? "none" : "auto" }}
-              onPointerDown={handleMapDown}
-              onPointerMove={handleMapMove}
-              onPointerUp={handleMapUp}
-              onPointerCancel={handleMapUp}
-            >
-              {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
-              {territories.map(t => (
-                <polygon
-                  key={t.id}
-                  points={(t.points || []).map((p: any) => p.join(",")).join(" ")}
-                  fill={(t.color || "#c7a45c") + "88"}
-                  stroke={t.color || "#d8bd80"}
-                  strokeWidth="2"
-                  onClick={() => alert((t.countries?.name || "国家区域") + " · " + (t.points || []).length + " 个边界点")}
-                >
-                  <title>{t.countries?.name || "国家区域"}</title>
-                </polygon>
-              ))}
-              {draft.length > 0 && <>
-                <polyline points={draft.map(p => p.join(",")).join(" ")} fill="none" stroke="#e6c477" strokeWidth="3" strokeDasharray="8 5" />
-                {draft.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r="6" fill="#e6c477" />)}
-              </>}
-            </svg>
-            {!mapImage && territories.length === 0 && (
-              <div className="mapoverlay"><Globe2 size={48} /><b>等待大陆地图</b><span>请管理员上传底图，或直接在空白画布上绘制区域。</span></div>
-            )}
-            {(drawMode || panMode) && (
-              <div className="mapoverlay" style={{ alignItems: "flex-end", justifyContent: "flex-end", padding: 12 }}>
-                <span className="hint">{drawMode ? `绘制中：已点 ${draft.length} 个顶点（点击地图添加）` : "拖动模式：按住地图拖动视野"}</span>
-              </div>
-            )}
-          </div>
-          <div className="panel">
-            <h2>国家区域列表</h2>
-            <ShowMore items={territories} limit={6} render={(t: any) => (
-              <div className="listrow" key={t.id}>
-                <span>
-                  <i style={{ display: "inline-block", width: 10, height: 10, borderRadius: 2, background: t.color || "#c7a45c", marginRight: 8 }} />
-                  {t.countries?.name || "未命名国家区域"}
-                </span>
-                <span className="hint" style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  {(t.points || []).length} 个边界点
-                  {isAdmin && <button className="danger" style={{ padding: "4px 8px" }} onClick={() => deleteTerritory(t.id)}><Trash2 size={13} />删除</button>}
-                </span>
-              </div>
-            )} />
-            {!territories.length && <Empty text="尚未绘制国家区域" />}
-          </div>
-        </>}
+              {page === "map" && <MapEditor countries={countries} isAdmin={isAdmin} onReload={load} />}
 
         {page === "economy" && <div className="panel">
           <h2>财政经济总览</h2>
