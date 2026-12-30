@@ -9,17 +9,16 @@ type Prefecture = { id: string; country_id: string; name: string; points?: [numb
 type County = { id: string; country_id: string; prefecture_id?: string | null; name: string; points?: [number, number][] | null; color?: string | null };
 type City = { id: string; country_id: string; name: string; is_capital: boolean; population: number; economy: number; gdp?: number; map_x?: number | null; map_y?: number | null };
 
-const MODES = [
-  ["view_country", "显示国家"],
+type EditMode = "browse" | "edit_country" | "edit_prefecture" | "edit_county" | "city_place";
+type FilterKey = "country" | "pref" | "county" | null;
+
+const MODES: [EditMode, string][] = [
+  ["browse", "浏览查看"],
   ["edit_country", "编辑国家"],
-  ["view_prefecture", "显示郡"],
   ["edit_prefecture", "编辑郡"],
-  ["view_county", "显示县"],
   ["edit_county", "编辑县"],
-  ["city_view", "城市点"],
   ["city_place", "放置城市"],
-] as const;
-type ModeId = typeof MODES[number][0];
+];
 
 function rdp(points: [number, number][], eps: number): [number, number][] {
   if (points.length <= 2) return points;
@@ -51,11 +50,18 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [prefectures, setPrefectures] = useState<Prefecture[]>([]);
   const [counties, setCounties] = useState<County[]>([]);
   const [cities, setCities] = useState<City[]>([]);
-  const [mode, setMode] = useState<ModeId>("view_country");
+  const [mode, setMode] = useState<EditMode>("browse");
+
+  const [layerCountry, setLayerCountry] = useState(true);
+  const [layerPref, setLayerPref] = useState(false);
+  const [layerCounty, setLayerCounty] = useState(false);
+  const [layerCity, setLayerCity] = useState(true);
 
   const [selectedViewCountryIds, setSelectedViewCountryIds] = useState<string[]>([]);
   const [selectedViewPrefIds, setSelectedViewPrefIds] = useState<string[]>([]);
   const [selectedViewCountyIds, setSelectedViewCountyIds] = useState<string[]>([]);
+
+  const [activeFilter, setActiveFilter] = useState<FilterKey>(null);
 
   const [targetCountryId, setTargetCountryId] = useState("");
   const [targetPrefId, setTargetPrefId] = useState("");
@@ -68,6 +74,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [drawing, setDrawing] = useState(false);
   const [path, setPath] = useState<[number, number][]>([]);
   const [showCityLabel, setShowCityLabel] = useState<string | null>(null);
+
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const drawingRef = useRef(false);
   const lastTs = useRef(0);
@@ -88,6 +95,15 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   }
 
   useEffect(() => { loadAll(); }, []);
+
+  function changeMode(m: EditMode) {
+    setMode(m);
+    setPath([]);
+    if (m === "edit_country") setLayerCountry(true);
+    if (m === "edit_prefecture") setLayerPref(true);
+    if (m === "edit_county") setLayerCounty(true);
+    if (m === "city_place") setLayerCity(true);
+  }
 
   function toSvgPoint(e: React.PointerEvent<SVGSVGElement>): [number, number] | null {
     const svg = e.currentTarget;
@@ -114,6 +130,9 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   }
 
   function onPointerDown(e: React.PointerEvent<SVGSVGElement>) {
+    const targetEl = e.target as Element;
+    if (targetEl.closest("[data-city]")) return;
+
     if (dragging) {
       dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -271,7 +290,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
       <div className="panel maptools" style={{ marginBottom: 12 }}>
         <div className="panelhead">
           <h2>世界地图工作台</h2>
-          <span className="hint">自由绘制：按住拖动画边界 · 松手自动闭合 · 首都为星星</span>
+          <span className="hint">图层可自由混合显示 · 按住拖动绘制 · 松手自动闭合</span>
         </div>
 
         {isAdmin && (
@@ -285,31 +304,61 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
         <div className="toolbar" style={{ marginBottom: 8 }}>
           {MODES.map(([id, label]) => (
-            <button key={id} className={mode === id ? "gold" : "secondary"} onClick={() => { setMode(id as ModeId); setPath([]); }}>
+            <button key={id} className={mode === id ? "gold" : "secondary"} onClick={() => changeMode(id)}>
               {label}
             </button>
           ))}
         </div>
 
-        {mode === "view_country" && (
-          <div style={{ marginBottom: 8 }}>
-            <div className="hint" style={{ marginBottom: 4 }}>多选显示国家边界（再点一次取消，不选则显示全部）：</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+        <div className="toolbar" style={{ marginBottom: 8, alignItems: "center" }}>
+          <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+            <input type="checkbox" checked={layerCountry} onChange={e => setLayerCountry(e.target.checked)} />
+            国家边界
+          </label>
+          <button type="button" className="secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setActiveFilter(activeFilter === "country" ? null : "country")}>
+            筛选国家{selectedViewCountryIds.length ? `(${selectedViewCountryIds.length})` : ""}
+          </button>
+
+          <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+            <input type="checkbox" checked={layerPref} onChange={e => setLayerPref(e.target.checked)} />
+            郡边界
+          </label>
+          <button type="button" className="secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setActiveFilter(activeFilter === "pref" ? null : "pref")}>
+            筛选郡{selectedViewPrefIds.length ? `(${selectedViewPrefIds.length})` : ""}
+          </button>
+
+          <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+            <input type="checkbox" checked={layerCounty} onChange={e => setLayerCounty(e.target.checked)} />
+            县边界
+          </label>
+          <button type="button" className="secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setActiveFilter(activeFilter === "county" ? null : "county")}>
+            筛选县{selectedViewCountyIds.length ? `(${selectedViewCountyIds.length})` : ""}
+          </button>
+
+          <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
+            <input type="checkbox" checked={layerCity} onChange={e => setLayerCity(e.target.checked)} />
+            城市点
+          </label>
+        </div>
+
+        {activeFilter === "country" && (
+          <div style={{ marginBottom: 8, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+            <div className="hint" style={{ marginBottom: 4 }}>多选国家显示边界（再点取消，不选=全部）：</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {countries.map(c => (
                 <label key={c.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
                   <input type="checkbox" checked={selectedViewCountryIds.includes(c.id)} onChange={() => toggleViewCountry(c.id)} />
                   {c.name}
                 </label>
               ))}
-              {!countries.length && <div className="hint">暂无国家</div>}
             </div>
           </div>
         )}
 
-        {mode === "view_prefecture" && (
-          <div style={{ marginBottom: 8 }}>
-            <div className="hint" style={{ marginBottom: 4 }}>多选显示郡边界（再点一次取消，不选则显示全部）：</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+        {activeFilter === "pref" && (
+          <div style={{ marginBottom: 8, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+            <div className="hint" style={{ marginBottom: 4 }}>多选郡显示边界（再点取消，不选=全部）：</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {prefectures.map(p => (
                 <label key={p.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
                   <input type="checkbox" checked={selectedViewPrefIds.includes(p.id)} onChange={() => toggleViewPref(p.id)} />
@@ -321,10 +370,10 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           </div>
         )}
 
-        {mode === "view_county" && (
-          <div style={{ marginBottom: 8 }}>
-            <div className="hint" style={{ marginBottom: 4 }}>多选显示县边界（再点一次取消，不选则显示全部）：</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 10, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+        {activeFilter === "county" && (
+          <div style={{ marginBottom: 8, maxHeight: 120, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 6, padding: 8 }}>
+            <div className="hint" style={{ marginBottom: 4 }}>多选县显示边界（再点取消，不选=全部）：</div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
               {counties.map(c => (
                 <label key={c.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
                   <input type="checkbox" checked={selectedViewCountyIds.includes(c.id)} onChange={() => toggleViewCounty(c.id)} />
@@ -404,59 +453,35 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
         >
           {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
 
-          {mode === "view_country" && visibleTerritories.map(t => (
+          {layerCountry && visibleTerritories.map(t => (
             <polygon key={"t" + t.id}
-              points={(t.points || []).map(p => p.join(",")).join(" ")}
-              fill={(t.color || "#c7a45c") + "55"}
-              stroke={t.color || "#d8bd80"}
-              strokeWidth="2" />
-          ))}
-
-          {(mode === "edit_country" || mode === "city_view" || mode === "city_place") && territories.map(t => (
-            <polygon key={"te" + t.id}
               points={(t.points || []).map(p => p.join(",")).join(" ")}
               fill={(t.color || "#c7a45c") + "33"}
               stroke={t.color || "#d8bd80"}
               strokeWidth="2" />
           ))}
 
-          {mode === "view_prefecture" && visiblePrefs.map(p => (
-            <polygon key={"pv" + p.id}
-              points={(p.points || []).map(pt => pt.join(",")).join(" ")}
-              fill={(p.color || "#83c9a5") + "55"}
-              stroke={p.color || "#83c9a5"}
-              strokeWidth="2" />
-          ))}
-
-          {mode === "edit_prefecture" && prefectures.filter(p => p.points && p.points.length >= 3).map(p => (
-            <polygon key={"pe" + p.id}
+          {layerPref && visiblePrefs.map(p => (
+            <polygon key={"p" + p.id}
               points={(p.points || []).map(pt => pt.join(",")).join(" ")}
               fill={(p.color || "#83c9a5") + "33"}
               stroke={p.color || "#83c9a5"}
               strokeWidth="2" />
           ))}
 
-          {mode === "view_county" && visibleCounties.map(c => (
-            <polygon key={"cv" + c.id}
-              points={(c.points || []).map(pt => pt.join(",")).join(" ")}
-              fill={(c.color || "#8ba8d4") + "55"}
-              stroke={c.color || "#8ba8d4"}
-              strokeWidth="2" />
-          ))}
-
-          {mode === "edit_county" && counties.filter(c => c.points && c.points.length >= 3).map(c => (
-            <polygon key={"ce" + c.id}
+          {layerCounty && visibleCounties.map(c => (
+            <polygon key={"c" + c.id}
               points={(c.points || []).map(pt => pt.join(",")).join(" ")}
               fill={(c.color || "#8ba8d4") + "33"}
               stroke={c.color || "#8ba8d4"}
               strokeWidth="2" />
           ))}
 
-          {(mode === "city_view" || mode === "city_place") && cities.filter(c => c.map_x != null && c.map_y != null).map(c => {
+          {layerCity && cities.filter(c => c.map_x != null && c.map_y != null).map(c => {
             const cx = Number(c.map_x), cy = Number(c.map_y);
             if (c.is_capital) {
               return (
-                <g key={"ct" + c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
+                <g key={"ct" + c.id} data-city={c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
                   <circle cx={cx} cy={cy} r="10" fill="#d7b56e" opacity="0.2" />
                   <polygon
                     points={`${cx},${cy - 8} ${cx + 2.5},${cy - 2.5} ${cx + 8},${cy - 2.5} ${cx + 3.5},${cy + 1} ${cx + 5.5},${cy + 7} ${cx},${cy + 3.5} ${cx - 5.5},${cy + 7} ${cx - 3.5},${cy + 1} ${cx - 8},${cy - 2.5} ${cx - 2.5},${cy - 2.5}`}
@@ -468,7 +493,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               );
             }
             return (
-              <g key={"ct" + c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
+              <g key={"ct" + c.id} data-city={c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
                 <circle cx={cx} cy={cy} r="5" fill="#83c9a5" stroke="#0b1220" strokeWidth="1.5" />
               </g>
             );
