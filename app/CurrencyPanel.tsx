@@ -13,6 +13,7 @@ export default function CurrencyPanel({ countries, isAdmin, onReload }: { countr
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ code: "", name: "", symbol: "", exchange_rate: 1, description: "", issuer_country_id: "", issuer_agreement_id: "" });
   const [baseId, setBaseId] = useState("");
+  const [amount, setAmount] = useState<number>(1);
 
   async function loadCurrencies() {
     const { data, error } = await supabase.from("currencies").select("*").order("code", { ascending: true });
@@ -97,6 +98,7 @@ export default function CurrencyPanel({ countries, isAdmin, onReload }: { countr
 
   const base = currencies.find(c => c.id === baseId) || currencies[0] || null;
   const money = (n: any, digits = 2) => Number(n || 0).toLocaleString("zh-CN", { maximumFractionDigits: digits });
+  const baseAmount = Number(amount || 0);
 
   return (
     <div>
@@ -137,23 +139,40 @@ export default function CurrencyPanel({ countries, isAdmin, onReload }: { countr
           <select value={base?.id || ""} onChange={e => setBaseId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
             {currencies.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}
           </select>
+          <span className="hint">数额：</span>
+          <input
+            type="number"
+            step="0.01"
+            value={amount}
+            onChange={e => setAmount(Number(e.target.value) || 0)}
+            style={{ width: 110, background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}
+          />
+          {base && <span className="hint">{base.code}</span>}
         </div>
+
         {base ? (
           <div className="tablewrap" style={{ marginTop: 12 }}>
             <table>
-              <thead><tr><th>货币</th><th>名称</th><th>1 {base.code} 可兑换</th><th>1 单位该币 = ? {base.code}</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>货币</th>
+                  <th>名称</th>
+                  <th>{money(baseAmount, 2)} {base.code} 可兑换</th>
+                  <th>{money(baseAmount, 2)} 该币需要多少 {base.code}</th>
+                </tr>
+              </thead>
               <tbody>
                 {currencies.map(c => {
                   const baseRate = Number(base.exchange_rate) || 1;
                   const rate = Number(c.exchange_rate) || 1;
-                  const amount = c.id === base.id ? 1 : rate / baseRate;
-                  const reverse = c.id === base.id ? 1 : baseRate / rate;
+                  const canGet = c.id === base.id ? baseAmount : baseAmount * (baseRate / rate);
+                  const needBase = c.id === base.id ? baseAmount : baseAmount * (rate / baseRate);
                   return (
                     <tr key={c.id}>
                       <td><b>{c.code}</b></td>
                       <td>{c.name}</td>
-                      <td>{money(amount, 4)} {c.code}</td>
-                      <td>{money(reverse, 4)} {base.code}</td>
+                      <td>{money(canGet, 4)} {c.code}</td>
+                      <td>{money(needBase, 4)} {base.code}</td>
                     </tr>
                   );
                 })}
@@ -161,6 +180,8 @@ export default function CurrencyPanel({ countries, isAdmin, onReload }: { countr
             </table>
           </div>
         ) : <div className="hint">暂无货币可查看汇率。</div>}
+
+        <p className="hint" style={{ marginTop: 8 }}>说明：每张货币的“世界基准价值”就是 1 单位该币值多少基准；两者相除即可换算任意数额。</p>
       </div>
 
       {isAdmin && (
