@@ -1,0 +1,403 @@
+"use client";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { supabase } from "@/lib/supabase";
+import { Upload, Save, Trash2, MapPin, Hand, ZoomIn, ZoomOut, RotateCcw } from "lucide-react";
+
+type CountryLite = { id: string; name: string };
+type Territory = { id: string; country_id: string; points: [number, number][]; color?: string | null };
+type Prefecture = { id: string; country_id: string; name: string; points?: [number, number][] | null; color?: string | null };
+type County = { id: string; country_id: string; prefecture_id?: string | null; name: string; points?: [number, number][] | null; color?: string | null };
+type City = { id: string; country_id: string; name: string; is_capital: boolean; population: number; economy: number; map_x?: number | null; map_y?: number | null };
+
+const MODES = [
+  ["view_country", "显示国家"],
+  ["edit_country", "编辑国家"],
+  ["view_prefecture", "显示郡"],
+  ["edit_prefecture", "编辑郡"],
+  ["view_county", "显示县"],
+  ["edit_county", "编辑县"],
+  ["city_view", "城市点"],
+  ["city_place", "放置城市"],
+] as const;
+type ModeId = typeof MODES[number][0];
+
+function rdp(points: [number, number][], eps: number): [number, number][] {
+  if (points.length <= 2) return points;
+  const [p1, p2] = [points[0], points[points.length - 1]];
+  let maxD = 0, idx = 0;
+  for (let i = 1; i < points.length - 1; i++) {
+    const [px, py] = points[i];
+    const dx = p2[0] - p1[0], dy = p2[1] - p1[1];
+    const len2 = dx * dx + dy * dy;
+    let d: number;
+    if (len2 === 0) d = Math.hypot(px - p1[0], py - p1[1]);
+    else {
+      const t = Math.max(0, Math.min(1, ((px - p1[0]) * dx + (py - p1[1]) * dy) / len2));
+      d = Math.hypot(px - (p1[0] + t * dx), py - (p1[1] + t * dy));
+    }
+    if (d > maxD) { maxD = d; idx = i; }
+  }
+  if (maxD > eps) {
+    const l = rdp(points.slice(0, idx + 1), eps);
+    const r = rdp(points.slice(idx), eps);
+    return [...l.slice(0, -1), ...r];
+  }
+  return [p1, p2];
+}
+
+export default function MapEditor({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
+  const [mapImage, setMapImage] = useState("");
+  const [territories, setTerritories] = useState<Territory[]>([]);
+  const [prefectures, setPrefectures] = useState<Prefecture[]>([]);
+  const [counties, setCounties] = useState<County[]>([]);
+  const [cities, setCities] = useState<City[]>([]);
+  const [mode, setMode] = useState<ModeId>("view_country");
+  const [targetCountryId, setTargetCountryId] = useState("");
+  const [targetPrefId, setTargetPrefId] = useState("");
+  const [targetCountyId, setTargetCountyId] = useState("");
+  const [targetCityId, setTargetCityId] = useState("");
+  const [color, setColor] = useState("#c7a45c");
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [dragging, setDragging] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [path, setPath] = useState<[number, number][]>([]);
+  const [showCityLabel, setShowCityLabel] = useState<string | null>(null);
+  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const drawingRef = useRef(false);
+  const lastTs = useRef(0);
+
+  async function loadAll() {
+    const [m, t, p, c, ct] = await Promise.all([
+      supabase.from("world_settings").select("*").eq("key", "main_map").maybeSingle(),
+      supabase.from("territories").select("*"),
+      supabase.from("prefectures").select("*"),
+      supabase.from("counties").select("*"),
+      supabase.from("cities").select("*"),
+    ]);
+    if (m.data?.value?.url) setMapImage(m.data.value.url);
+    setTerritories(t.data || []);
+    setPrefectures(p.data || []);
+    setCounties(c.data || []);
+    setCities(ct.data || []);
+  }
+
+  useEffect(() => { loadAll(); }, []);
+
+  function toSvgPoint(e: React.PointerEvent<SVGSVGElement>): [number, number] | null {
+    const svg = e.currentTarget;
+    const pt = svg.createSVGPoint();
+    pt.x = e.clientX; pt.y = e.clientY;
+    const ctm = svg.getScreenCTM();
+    if (!ctm) return null;
+    const p = pt.matrixTransform(ctm.inverse());
+    return [Math.round(p.x), Math.round(p.y)];
+  }
+
+  const isEditCountry = mode === "edit_country";
+  const isEditPref = mode === "edit_prefecture";
+  const isEditCounty = mode === "edit_county";
+  const isCityPlace = mode === "city_place";
+  const isDrawingMode = isEditCountry || isEditPref || isEditCounty;
+
+  function canDraw() {
+    if (!isAdmin) return false;
+    if (isEditCountry) return !!targetCountryId;
+    if (isEditPref) return !!targetPrefId;
+    if (isEditCounty) return !!targetCountyId;
+    return false;
+  }
+
+  function onPointerDown(e: React.PointerEvent<SVGSVGElement>) {
+    if (dragging) {
+      dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (isDrawingMode) {
+      if (!canDraw()) return;
+      drawingRef.current = true;
+      setDrawing(true);
+      const p = toSvgPoint(e);
+      setPath(p ? [p] : []);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+    if (isCityPlace && targetCityId) {
+      const p = toSvgPoint(e);
+      if (p) placeCity(p);
+    }
+  }
+
+  function onPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (dragging && dragRef.current) {
+      const dx = e.clientX - dragRef.current.x;
+      const dy = e.clientY - dragRef.current.y;
+      const viewW = 1000 / zoom, viewH = 600 / zoom;
+      const scaleX = viewW / e.currentTarget.clientWidth;
+      const scaleY = viewH / e.currentTarget.clientHeight;
+      setPan({
+        x: Math.min(Math.max(0, dragRef.current.panX - dx * scaleX), 1000 - viewW),
+        y: Math.min(Math.max(0, dragRef.current.panY - dy * scaleY), 600 - viewH)
+      });
+      return;
+    }
+    if (drawingRef.current) {
+      const now = Date.now();
+      if (now - lastTs.current < 25) return;
+      lastTs.current = now;
+      const p = toSvgPoint(e);
+      if (p) {
+        setPath(prev => {
+          const last = prev[prev.length - 1];
+          if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 4) return prev;
+          return [...prev, p];
+        });
+      }
+    }
+  }
+
+  function onPointerUp() {
+    if (drawingRef.current) {
+      drawingRef.current = false;
+      setDrawing(false);
+      setPath(prev => {
+        if (prev.length < 3) return prev;
+        return rdp(prev, 4);
+      });
+    }
+    dragRef.current = null;
+  }
+
+  async function saveShape() {
+    if (path.length < 3) return alert("请至少画出 3 个点");
+    if (!isAdmin) return;
+    if (isEditCountry) {
+      if (!targetCountryId) return alert("请选择国家");
+      const r = await supabase.from("territories").insert({ country_id: targetCountryId, points: path, color });
+      if (r.error) return alert("保存失败：" + r.error.message);
+    } else if (isEditPref) {
+      if (!targetPrefId) return alert("请选择郡");
+      const r = await supabase.from("prefectures").update({ points: path, color }).eq("id", targetPrefId);
+      if (r.error) return alert("保存失败：" + r.error.message);
+    } else if (isEditCounty) {
+      if (!targetCountyId) return alert("请选择县");
+      const r = await supabase.from("counties").update({ points: path, color }).eq("id", targetCountyId);
+      if (r.error) return alert("保存失败：" + r.error.message);
+    }
+    setPath([]);
+    await loadAll();
+    await onReload();
+  }
+
+  async function clearTarget() {
+    if (!confirm("清除所选对象的地图边界？")) return;
+    if (isEditPref && targetPrefId) {
+      await supabase.from("prefectures").update({ points: null }).eq("id", targetPrefId);
+    } else if (isEditCounty && targetCountyId) {
+      await supabase.from("counties").update({ points: null }).eq("id", targetCountyId);
+    } else return;
+    await loadAll();
+  }
+
+  async function placeCity(p: [number, number]) {
+    if (!targetCityId) return;
+    const r = await supabase.from("cities").update({ map_x: p[0], map_y: p[1] }).eq("id", targetCityId);
+    if (r.error) return alert("保存失败：" + r.error.message);
+    await loadAll();
+    await onReload();
+  }
+
+  async function uploadMap(file: File) {
+    const ext = file.name.split(".").pop() || "png";
+    const path = `${crypto.randomUUID()}.${ext}`;
+    const r = await supabase.storage.from("world-assets").upload(path, file, { upsert: true });
+    if (r.error) return alert("上传失败：" + r.error.message);
+    const { data } = supabase.storage.from("world-assets").getPublicUrl(path);
+    const url = data.publicUrl;
+    const r2 = await supabase.from("world_settings").upsert({ key: "main_map", value: { url } }, { onConflict: "key" });
+    if (r2.error) return alert("保存失败：" + r2.error.message);
+    setMapImage(url);
+  }
+
+  const targetPrefs = useMemo(() => prefectures.filter(p => !targetCountryId || p.country_id === targetCountryId), [prefectures, targetCountryId]);
+  const targetCounties = useMemo(() => counties.filter(c => !targetCountryId || c.country_id === targetCountryId), [counties, targetCountryId]);
+  const targetCities = useMemo(() => cities.filter(c => !targetCountryId || c.country_id === targetCountryId), [cities, targetCountryId]);
+
+  const viewW = 1000 / zoom, viewH = 600 / zoom;
+
+  return (
+    <div>
+      <div className="panel maptools" style={{ marginBottom: 12 }}>
+        <div className="panelhead">
+          <h2>世界地图工作台</h2>
+          <span className="hint">自由绘制：按住拖动画边界 · 松手自动闭合 · 首都为星星</span>
+        </div>
+
+        {isAdmin && (
+          <div className="toolbar" style={{ marginBottom: 8 }}>
+            <label className="gold uploadbtn">
+              <Upload size={14} /> 上传地图底图
+              <input type="file" accept="image/*" onChange={e => e.target.files?.[0] && uploadMap(e.target.files[0])} />
+            </label>
+          </div>
+        )}
+
+        <div className="toolbar" style={{ marginBottom: 8 }}>
+          {MODES.map(([id, label]) => (
+            <button key={id} className={mode === id ? "gold" : "secondary"} onClick={() => { setMode(id as ModeId); setPath([]); }}>
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {(isEditCountry || isEditPref || isEditCounty || isCityPlace) && isAdmin && (
+          <div className="toolbar" style={{ marginBottom: 8 }}>
+            <select value={targetCountryId} onChange={e => { setTargetCountryId(e.target.value); setTargetPrefId(""); setTargetCountyId(""); setTargetCityId(""); }} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+              <option value="">选择国家</option>
+              {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+
+            {isEditPref && (
+              <select value={targetPrefId} onChange={e => setTargetPrefId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+                <option value="">选择郡</option>
+                {targetPrefs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            )}
+
+            {isEditCounty && (
+              <select value={targetCountyId} onChange={e => setTargetCountyId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+                <option value="">选择县</option>
+                {targetCounties.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            )}
+
+            {isCityPlace && (
+              <select value={targetCityId} onChange={e => setTargetCityId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+                <option value="">选择城市</option>
+                {targetCities.map(c => <option key={c.id} value={c.id}>{c.name}{c.is_capital ? "（首都）" : ""}</option>)}
+              </select>
+            )}
+
+            {(isEditCountry || isEditPref || isEditCounty) && (
+              <>
+                <input type="color" value={color} onChange={e => setColor(e.target.value)} title="边界颜色" style={{ width: 38, height: 34, padding: 0, border: "1px solid var(--line)", borderRadius: 6, background: "#0b1524" }} />
+                <button type="button" className="gold" onClick={saveShape} disabled={path.length < 3}>
+                  <Save size={14} /> 保存边界{path.length > 0 ? `（${path.length} 点）` : ""}
+                </button>
+                <button type="button" className="secondary" onClick={() => setPath([])} disabled={!path.length}>
+                  <Trash2 size={14} /> 清空重画
+                </button>
+                {(isEditPref || isEditCounty) && (
+                  <button type="button" className="danger" onClick={clearTarget}>清除已有边界</button>
+                )}
+              </>
+            )}
+
+            {isCityPlace && targetCityId && (
+              <span className="hint">点击地图任意位置放置 {cities.find(c => c.id === targetCityId)?.name}</span>
+            )}
+          </div>
+        )}
+
+        <div className="toolbar" style={{ marginBottom: 0 }}>
+          <button className={dragging ? "gold" : "secondary"} onClick={() => setDragging(!dragging)}><Hand size={14} /> {dragging ? "退出拖动" : "拖动地图"}</button>
+          <button className="secondary" onClick={() => setZoom(z => Math.min(4, z + 0.5))}><ZoomIn size={14} /> 放大</button>
+          <button className="secondary" onClick={() => setZoom(z => Math.max(1, z - 0.5))}><ZoomOut size={14} /> 缩小</button>
+          <button className="secondary" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }); }}><RotateCcw size={14} /> 复位</button>
+        </div>
+      </div>
+
+      <div className="panel mapcanvas" style={{ height: 560 }}>
+        <svg
+          viewBox={`${pan.x} ${pan.y} ${viewW} ${viewH}`}
+          style={{ touchAction: "none", cursor: dragging ? "grab" : isDrawingMode || isCityPlace ? "crosshair" : "default" }}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        >
+          {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
+
+          {(mode === "view_country" || mode === "edit_country" || mode === "city_view" || mode === "city_place") && territories.map(t => (
+            <polygon key={"t" + t.id}
+              points={(t.points || []).map(p => p.join(",")).join(" ")}
+              fill={(t.color || "#c7a45c") + "55"}
+              stroke={t.color || "#d8bd80"}
+              strokeWidth="2" />
+          ))}
+
+          {(mode === "view_prefecture" || mode === "edit_prefecture") && prefectures.filter(p => p.points && p.points.length >= 3).map(p => (
+            <polygon key={"p" + p.id}
+              points={(p.points || []).map(pt => pt.join(",")).join(" ")}
+              fill={(p.color || "#83c9a5") + "55"}
+              stroke={p.color || "#83c9a5"}
+              strokeWidth="2" />
+          ))}
+
+          {(mode === "view_county" || mode === "edit_county") && counties.filter(c => c.points && c.points.length >= 3).map(c => (
+            <polygon key={"c" + c.id}
+              points={(c.points || []).map(pt => pt.join(",")).join(" ")}
+              fill={(c.color || "#8ba8d4") + "55"}
+              stroke={c.color || "#8ba8d4"}
+              strokeWidth="2" />
+          ))}
+
+          {(mode === "city_view" || mode === "city_place") && cities.filter(c => c.map_x != null && c.map_y != null).map(c => {
+            const cx = Number(c.map_x), cy = Number(c.map_y);
+            if (c.is_capital) {
+              return (
+                <g key={"ct" + c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
+                  <circle cx={cx} cy={cy} r="10" fill="#d7b56e" opacity="0.2" />
+                  <polygon
+                    points={`${cx},${cy - 8} ${cx + 2.5},${cy - 2.5} ${cx + 8},${cy - 2.5} ${cx + 3.5},${cy + 1} ${cx + 5.5},${cy + 7} ${cx},${cy + 3.5} ${cx - 5.5},${cy + 7} ${cx - 3.5},${cy + 1} ${cx - 8},${cy - 2.5} ${cx - 2.5},${cy - 2.5}`}
+                    fill="#e7ca8d"
+                    stroke="#0b1220"
+                    strokeWidth="1"
+                  />
+                </g>
+              );
+            }
+            return (
+              <g key={"ct" + c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
+                <circle cx={cx} cy={cy} r="5" fill="#83c9a5" stroke="#0b1220" strokeWidth="1.5" />
+              </g>
+            );
+          })}
+
+          {showCityLabel && (() => {
+            const c = cities.find(x => x.id === showCityLabel);
+            if (!c || c.map_x == null || c.map_y == null) return null;
+            const cx = Number(c.map_x), cy = Number(c.map_y);
+            return (
+              <g>
+                <rect x={cx + 8} y={cy - 34} width="160" height="34" rx="4" fill="#0d1727" stroke="#d7b56e" />
+                <text x={cx + 14} y={cy - 20} fill="#e7ca8d" fontSize="11" fontWeight="600">
+                  {c.name}{c.is_capital ? "（首都）" : ""}
+                </text>
+                <text x={cx + 14} y={cy - 6} fill="#91a2b8" fontSize="10">
+                  经济 {Number(c.economy || 0).toLocaleString("zh-CN")}
+                </text>
+              </g>
+            );
+          })()}
+
+          {path.length > 0 && (
+            <>
+              <polyline points={path.map(p => p.join(",")).join(" ")} fill={path.length >= 3 ? color + "33" : "none"} stroke={color} strokeWidth="3" strokeDasharray={drawing ? "6 4" : "0"} />
+              {path.length >= 3 && (
+                <line x1={path[path.length - 1][0]} y1={path[path.length - 1][1]} x2={path[0][0]} y2={path[0][1]} stroke={color} strokeWidth="2" strokeDasharray="4 4" />
+              )}
+              <circle cx={path[0][0]} cy={path[0][1]} r="5" fill="#e6c477" stroke="#0b1220" strokeWidth="1" />
+              {path.length > 1 && (
+                <circle cx={path[path.length - 1][0]} cy={path[path.length - 1][1]} r="5" fill={drawing ? "#f0a6ae" : "#e6c477"} stroke="#0b1220" strokeWidth="1" />
+              )}
+            </>
+          )}
+        </svg>
+
+        {!mapImage && <div className="mapoverlay"><MapPin size={48} /><b>尚未上传地图底图</b><span>请管理员上传底图后开始绘制</span></div>}
+      </div>
+    </div>
+  );
+}
