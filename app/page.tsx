@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2, MapPin } from "lucide-react"Banknote;
+import { Globe2, Flag, Map, Landmark, Users, Coins, Shield, Handshake, ScrollText, Settings, Plus, Search, Download, Upload, Eye, Trash2, Save, X, Menu, Building2, MapPin, Banknote } from "lucide-react";
 import ChatWidget from "./ChatWidget";
 import CountryPanels from "./CountryPanels";
 import DiplomacyPanel from "./DiplomacyPanel";
