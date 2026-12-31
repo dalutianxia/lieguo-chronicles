@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { MapPin, Plus, Save, Trash2, X, Coins } from "lucide-react";
+import { MapPin, Plus, Save, Trash2, X, Coins, TrendingUp } from "lucide-react";
 import ShowMore from "./ShowMore";
 
 type CountryLite = { id: string; name: string };
 type City = {
   id: string; country_id: string; name: string; level: string;
-  is_capital: boolean; fortification: number; population: number; economy: number; description: string | null;
+  is_capital: boolean; fortification: number; population: number; economy: number; gdp: number; description: string | null;
 };
 
 const levels = ["野村", "小村", "小镇", "县城", "郡城", "都城", "大都"];
@@ -22,7 +22,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
   const [filterCountry, setFilterCountry] = useState("");
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
-  const [form, setForm] = useState({ country_id: "", name: "", level: "野村", is_capital: false, fortification: 5, population: 0, economy: 0, description: "" });
+  const [form, setForm] = useState({ country_id: "", name: "", level: "野村", is_capital: false, fortification: 5, population: 0, economy: 0, gdp: 0, description: "" });
 
   const nameOf = (id: string) => countries.find(c => c.id === id)?.name || "未知国家";
   const money = (n: any) => Number(n || 0).toLocaleString("zh-CN");
@@ -40,12 +40,12 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
     total: cities.length,
     capitals: cities.filter(c => c.is_capital).length,
     economy: cities.reduce((a, c) => a + Number(c.economy || 0), 0),
-    avgFort: cities.length ? Math.round(cities.reduce((a, c) => a + Number(c.fortification || 0), 0) / cities.length) : 0
+    gdp: cities.reduce((a, c) => a + Number(c.gdp || 0), 0)
   }), [cities]);
 
   function openNew() {
     setEditing(null);
-    setForm({ country_id: countries[0]?.id || "", name: "", level: "野村", is_capital: false, fortification: 5, population: 0, economy: 0, description: "" });
+    setForm({ country_id: countries[0]?.id || "", name: "", level: "野村", is_capital: false, fortification: 5, population: 0, economy: 0, gdp: 0, description: "" });
     setShowForm(true);
   }
 
@@ -53,7 +53,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
     setEditing(c.id);
     setForm({
       country_id: c.country_id, name: c.name, level: c.level, is_capital: c.is_capital,
-      fortification: c.fortification, population: c.population, economy: Number(c.economy || 0), description: c.description || ""
+      fortification: c.fortification, population: c.population, economy: Number(c.economy || 0), gdp: Number(c.gdp || 0), description: c.description || ""
     });
     setShowForm(true);
   }
@@ -73,6 +73,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
       fortification: Math.max(0, Math.min(cap, Number(form.fortification || 0))),
       population: Number(form.population || 0),
       economy: Number(form.economy || 0),
+      gdp: Number(form.gdp || 0),
       description: form.description || "",
       updated_at: new Date().toISOString()
     };
@@ -97,8 +98,8 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
       <div className="stats" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))", marginBottom: 16 }}>
         <div className="stat"><div className="stathead"><span>城市总数</span><MapPin size={15} /></div><strong>{money(stats.total)}</strong><small>所有国家城市合计</small></div>
         <div className="stat"><div className="stathead"><span>首都城市</span></div><strong>{money(stats.capitals)}</strong><small>已标记首都数量</small></div>
-        <div className="stat"><div className="stathead"><span>城市经济总和</span><Coins size={15} /></div><strong>{money(stats.economy)}</strong><small>自动汇总到县/郡/国</small></div>
-        <div className="stat"><div className="stathead"><span>平均城防</span></div><strong>{money(stats.avgFort)}</strong><small>所有城市平均坚固度</small></div>
+        <div className="stat"><div className="stathead"><span>城市经济收入总和</span><Coins size={15} /></div><strong>{money(stats.economy)}</strong><small>自动汇总到县/郡</small></div>
+        <div className="stat"><div className="stathead"><span>城市 GDP 总和</span><TrendingUp size={15} /></div><strong>{money(stats.gdp)}</strong><small>自动汇总到县/郡</small></div>
       </div>
 
       <div className="panel" style={{ marginBottom: 16 }}>
@@ -117,7 +118,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
           <div className="listrow" key={c.id} style={{ alignItems: "center" }}>
             <div>
               <b>{c.name}</b>{c.is_capital && <span className="cc-rank" style={{ marginLeft: 6 }}>（首都）</span>}
-              <div className="hint">{nameOf(c.country_id)} · {c.level} · 城防 {Number(c.fortification || 0)} / 上限 {maxFort(c.level)} · 人口 {money(c.population)} · 经济 {money(c.economy)}</div>
+              <div className="hint">{nameOf(c.country_id)} · {c.level} · 城防 {Number(c.fortification || 0)} / 上限 {maxFort(c.level)} · 人口 {money(c.population)} · 经济收入 {money(c.economy)} · GDP {money(c.gdp)}</div>
               {c.description && <div className="hint">{c.description}</div>}
             </div>
             {isAdmin && (
@@ -139,7 +140,7 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
           return (
             <div className="listrow" key={c.id}>
               <span><b>{c.name}</b>{cap ? `（首都：${cap.name}）` : ""}</span>
-              <span className="hint">{list.length} 座城市 · 经济 {money(list.reduce((a, x) => a + Number(x.economy || 0), 0))}</span>
+              <span className="hint">{list.length} 座城市 · 经济收入 {money(list.reduce((a, x) => a + Number(x.economy || 0), 0))} · GDP {money(list.reduce((a, x) => a + Number(x.gdp || 0), 0))}</span>
             </div>
           );
         }} />
@@ -177,8 +178,11 @@ export default function CitiesPanel({ countries, isAdmin, onReload }: { countrie
               <label className="field">人口
                 <input type="number" value={form.population} onChange={e => setForm({ ...form, population: e.target.value as any })} />
               </label>
-              <label className="field">城市经济
+              <label className="field">城市经济收入
                 <input type="number" value={form.economy} onChange={e => setForm({ ...form, economy: e.target.value as any })} />
+              </label>
+              <label className="field">城市 GDP
+                <input type="number" value={form.gdp} onChange={e => setForm({ ...form, gdp: e.target.value as any })} />
               </label>
               <label className="field" style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 28 }}>
                 <input type="checkbox" checked={form.is_capital} onChange={e => setForm({ ...form, is_capital: e.target.checked })} />
