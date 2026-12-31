@@ -4,8 +4,8 @@ import { supabase } from "@/lib/supabase";
 import { Landmark, Plus, Save, Trash2, X, MapPin, Building2, Coins, TrendingUp } from "lucide-react";
 
 type CountryLite = { id: string; name: string };
-type Prefecture = { id: string; country_id: string; name: string; population: number; economy: number; gdp: number; description: string | null };
-type County = { id: string; country_id: string; prefecture_id: string | null; name: string; population: number; economy: number; gdp: number; description: string | null };
+type Prefecture = { id: string; country_id: string; name: string; population: number; economy: number; gdp: number; area_km2: number; description: string | null };
+type County = { id: string; country_id: string; prefecture_id: string | null; name: string; population: number; economy: number; gdp: number; area_km2: number; description: string | null };
 type City = { id: string; country_id: string; name: string; level: string; is_capital: boolean; fortification: number; population: number; economy: number; gdp: number; county_id: string | null };
 
 export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
@@ -51,7 +51,8 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
     county: filteredCounties.length,
     citiesInCounty: cities.filter(c => c.county_id && (!filterCountry || c.country_id === filterCountry)).length,
     totalEconomy: filteredPrefectures.reduce((a, p) => a + Number(p.economy || 0), 0),
-    totalGdp: filteredPrefectures.reduce((a, p) => a + Number(p.gdp || 0), 0)
+    totalGdp: filteredPrefectures.reduce((a, p) => a + Number(p.gdp || 0), 0),
+    totalArea: filteredPrefectures.reduce((a, p) => a + Number(p.area_km2 || 0), 0)
   }), [filteredPrefectures, filteredCounties, cities, filterCountry]);
 
   function openNewPref() {
@@ -158,6 +159,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
         <div className="stat"><div className="stathead"><span>县总数</span><MapPin size={15} /></div><strong>{stats.county}</strong><small>当前筛选范围</small></div>
         <div className="stat"><div className="stathead"><span>郡经济收入总和（自动）</span><Coins size={15} /></div><strong>{money(stats.totalEconomy)}</strong><small>由县、城市汇总</small></div>
         <div className="stat"><div className="stathead"><span>郡 GDP 总和（自动）</span><TrendingUp size={15} /></div><strong>{money(stats.totalGdp)}</strong><small>由县、城市汇总</small></div>
+        <div className="stat"><div className="stathead"><span>郡面积总和（地图自动）</span></div><strong>{money(Math.round(stats.totalArea))}</strong><small>km²</small></div>
       </div>
 
       <div className="panel" style={{ marginBottom: 16 }}>
@@ -182,7 +184,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
           return (
             <div className="panel" key={p.id} style={{ marginTop: 12, background: "#0c1625" }}>
               <div className="panelhead">
-                <h2 style={{ fontSize: 15 }}><Landmark size={15} /> {p.name} <span className="hint" style={{ marginLeft: 6 }}>{countryName(p.country_id)} · 人口 {money(p.population)}（自动） · 经济收入 {money(p.economy)}（自动） · GDP {money(p.gdp)}（自动）</span></h2>
+                <h2 style={{ fontSize: 15 }}><Landmark size={15} /> {p.name} <span className="hint" style={{ marginLeft: 6 }}>{countryName(p.country_id)} · 面积 {money(p.area_km2)} km²（自动） · 人口 {money(p.population)}（自动） · 经济收入 {money(p.economy)}（自动） · GDP {money(p.gdp)}（自动）</span></h2>
                 {isAdmin && (
                   <span style={{ display: "flex", gap: 6 }}>
                     <button type="button" className="secondary" style={{ padding: "4px 8px" }} onClick={() => openEditPref(p)}><Save size={13} /></button>
@@ -217,7 +219,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
                 return (
                   <div className="panel" key={c.id} style={{ marginTop: 8, background: "#0b1524" }}>
                     <div className="panelhead">
-                      <h2 style={{ fontSize: 14 }}><MapPin size={14} /> {c.name} <span className="hint" style={{ marginLeft: 6 }}>人口 {money(c.population)}（自动） · 经济收入 {money(c.economy)}（自动） · GDP {money(c.gdp)}（自动） · 城市 {cs.length}</span></h2>
+                      <h2 style={{ fontSize: 14 }}><MapPin size={14} /> {c.name} <span className="hint" style={{ marginLeft: 6 }}>面积 {money(c.area_km2)} km²（自动） · 人口 {money(c.population)}（自动） · 经济收入 {money(c.economy)}（自动） · GDP {money(c.gdp)}（自动） · 城市 {cs.length}</span></h2>
                       {isAdmin && (
                         <span style={{ display: "flex", gap: 6 }}>
                           <button type="button" className="secondary" style={{ padding: "4px 8px" }} onClick={() => openEditCounty(c)}><Save size={13} /></button>
@@ -257,7 +259,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
             <h2 style={{ fontSize: 15 }}>未归属郡的县</h2>
             {countiesWithoutPref.map(c => (
               <div className="listrow" key={c.id}>
-                <span><b>{c.name}</b> <span className="hint">{countryName(c.country_id)} · 人口 {money(c.population)} · 收入 {money(c.economy)} · GDP {money(c.gdp)}</span></span>
+                <span><b>{c.name}</b> <span className="hint">{countryName(c.country_id)} · 面积 {money(c.area_km2)} km² · 人口 {money(c.population)} · 收入 {money(c.economy)} · GDP {money(c.gdp)}</span></span>
                 {isAdmin && (
                   <span style={{ display: "flex", gap: 6 }}>
                     <button type="button" className="secondary" style={{ padding: "4px 8px" }} onClick={() => openEditCounty(c)}><Save size={13} /></button>
@@ -288,7 +290,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
               </label>
             </div>
             <label className="field">说明<textarea rows={2} value={prefForm.description} onChange={e => setPrefForm({ ...prefForm, description: e.target.value })} /></label>
-            <div className="hint" style={{ marginBottom: 8 }}>郡人口、经济收入、GDP 由下属县、城市自动汇总。</div>
+            <div className="hint" style={{ marginBottom: 8 }}>郡面积、人口、经济收入、GDP 由地图和下属县/城市自动汇总。</div>
             <div className="actions"><button className="gold"><Save size={14} />保存郡</button><button type="button" className="secondary" onClick={() => setPrefModal(false)}>取消</button></div>
           </form>
         </div>
@@ -316,7 +318,7 @@ export default function AdminDivisionsPanel({ countries, isAdmin, onReload }: { 
               </label>
             </div>
             <label className="field">说明<textarea rows={2} value={countyForm.description} onChange={e => setCountyForm({ ...countyForm, description: e.target.value })} /></label>
-            <div className="hint" style={{ marginBottom: 8 }}>县人口、经济收入、GDP 由下属城市自动汇总。</div>
+            <div className="hint" style={{ marginBottom: 8 }}>县面积由地图边界自动计算；人口、经济收入、GDP 由下属城市自动汇总。</div>
             <div className="actions"><button className="gold"><Save size={14} />保存县</button><button type="button" className="secondary" onClick={() => setCountyModal(false)}>取消</button></div>
           </form>
         </div>
