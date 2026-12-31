@@ -13,7 +13,7 @@ export default function CurrencyPanel({ countries, isAdmin, onReload }: { countr
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({ code: "", name: "", symbol: "", exchange_rate: 1, description: "", issuer_country_id: "", issuer_agreement_id: "" });
   const [baseId, setBaseId] = useState("");
-  const [amount, setAmount] = useState<number>(1);
+  const [amount, setAmount] = useState<string>("1");
 
   async function loadCurrencies() {
     const { data, error } = await supabase.from("currencies").select("*").order("code", { ascending: true });
@@ -144,7 +144,7 @@ export default function CurrencyPanel({ countries, isAdmin, onReload }: { countr
             type="number"
             step="0.01"
             value={amount}
-            onChange={e => setAmount(Number(e.target.value) || 0)}
+            onChange={e => setAmount(e.target.value)}
             style={{ width: 110, background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}
           />
           {base && <span className="hint">{base.code}</span>}
