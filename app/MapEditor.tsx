@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Upload, Save, Trash2, MapPin, Hand, ZoomIn, ZoomOut, RotateCcw, Plus, Undo2 } from "lucide-react";
+import { Upload, Save, Trash2, MapPin, Hand, ZoomIn, ZoomOut, RotateCcw, Plus, Undo2, Ruler } from "lucide-react";
 
-type CountryLite = { id: string; name: string };
+type CountryLite = { id: string; name: string; area?: number; area_km2?: number };
 type Territory = { id: string; country_id: string; points: [number, number][]; color?: string | null };
-type Prefecture = { id: string; country_id: string; name: string; points?: [number, number][] | null; color?: string | null };
-type County = { id: string; country_id: string; prefecture_id?: string | null; name: string; points?: [number, number][] | null; color?: string | null };
+type Prefecture = { id: string; country_id: string; name: string; points?: [number, number][] | null; color?: string | null; area_km2?: number };
+type County = { id: string; country_id: string; prefecture_id?: string | null; name: string; points?: [number, number][] | null; color?: string | null; area_km2?: number };
 type City = { id: string; country_id: string; name: string; is_capital: boolean; population: number; economy: number; gdp?: number; map_x?: number | null; map_y?: number | null };
 
 type EditMode = "browse" | "edit_country" | "edit_prefecture" | "edit_county" | "city_place";
@@ -20,6 +20,17 @@ const MODES: [EditMode, string][] = [
   ["city_place", "放置城市"],
 ];
 
+function polygonArea(points: [number, number][]): number {
+  if (points.length < 3) return 0;
+  let s = 0;
+  for (let i = 0; i < points.length; i++) {
+    const [x1, y1] = points[i];
+    const [x2, y2] = points[(i + 1) % points.length];
+    s += x1 * y2 - x2 * y1;
+  }
+  return Math.abs(s) / 2;
+}
+
 export default function MapEditor({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
   const [mapImage, setMapImage] = useState("");
   const [territories, setTerritories] = useState<Territory[]>([]);
@@ -27,6 +38,9 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [counties, setCounties] = useState<County[]>([]);
   const [cities, setCities] = useState<City[]>([]);
   const [mode, setMode] = useState<EditMode>("browse");
+
+  const [kmPerUnit, setKmPerUnit] = useState(10);
+  const [scaleInput, setScaleInput] = useState(10);
 
   const [layerCountry, setLayerCountry] = useState(true);
   const [layerPref, setLayerPref] = useState(false);
@@ -53,14 +67,20 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
 
   async function loadAll() {
-    const [m, t, p, c, ct] = await Promise.all([
+    const [m, sc, t, p, c, ct] = await Promise.all([
       supabase.from("world_settings").select("*").eq("key", "main_map").maybeSingle(),
+      supabase.from("world_settings").select("*").eq("key", "map_scale").maybeSingle(),
       supabase.from("territories").select("*"),
       supabase.from("prefectures").select("*"),
       supabase.from("counties").select("*"),
       supabase.from("cities").select("*"),
     ]);
     if (m.data?.value?.url) setMapImage(m.data.value.url);
+    if (sc.data?.value?.km_per_unit) {
+      const v = Number(sc.data.value.km_per_unit);
+      setKmPerUnit(v);
+      setScaleInput(v);
+    }
     setTerritories(t.data || []);
     setPrefectures(p.data || []);
     setCounties(c.data || []);
@@ -68,6 +88,18 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   }
 
   useEffect(() => { loadAll(); }, []);
+
+  async function saveScale() {
+    const val = Number(scaleInput);
+    if (!(val > 0)) return alert("比例尺必须大于 0");
+    const r = await supabase.from("world_settings").upsert({ key: "map_scale", value: { km_per_unit: val } }, { onConflict: "key" });
+    if (r.error) return alert("保存比例尺失败：" + r.error.message);
+    setKmPerUnit(val);
+    await supabase.rpc("recalc_map_areas");
+    await loadAll();
+    await onReload();
+    alert("比例尺已保存，面积已重新计算");
+  }
 
   function changeMode(m: EditMode) {
     setMode(m);
@@ -98,6 +130,8 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const centerX = pan.x + viewW / 2;
   const centerY = pan.y + viewH / 2;
 
+  const draftArea = useMemo(() => polygonArea(path) * kmPerUnit * kmPerUnit, [path, kmPerUnit]);
+
   function canPlacePoint() {
     if (!isAdmin || !isDrawingMode) return false;
     if (isEditCountry) return !!targetCountryId;
@@ -116,7 +150,6 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
       return;
     }
 
-    // 绘制模式下，拖动就是平移地图，不画点
     dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
@@ -239,12 +272,14 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const hasTargetPref = isEditPref && targetPref && targetPref.points && targetPref.points.length >= 3;
   const hasTargetCounty = isEditCounty && targetCounty && targetCounty.points && targetCounty.points.length >= 3;
 
+  const selectedCountry = countries.find(c => c.id === targetCountryId);
+
   return (
     <div>
       <div className="panel maptools" style={{ marginBottom: 12 }}>
         <div className="panelhead">
           <h2>世界地图工作台</h2>
-          <span className="hint">拖动地图 → 点“放置点” → 闭合并保存</span>
+          <span className="hint">拖动地图 → 点“放置点” → 闭合并保存 · 自动计算面积</span>
         </div>
 
         {isAdmin && (
@@ -253,6 +288,23 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               <Upload size={14} /> 上传地图底图
               <input type="file" accept="image/*" onChange={e => e.target.files?.[0] && uploadMap(e.target.files[0])} />
             </label>
+          </div>
+        )}
+
+        {isAdmin && (
+          <div className="toolbar" style={{ marginBottom: 8 }}>
+            <Ruler size={14} />
+            <span className="hint">比例尺：每 1 地图单位 ≈</span>
+            <input
+              type="number"
+              step="0.1"
+              value={scaleInput}
+              onChange={e => setScaleInput(Number(e.target.value) || 0)}
+              style={{ width: 90, background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "6px", color: "var(--text)" }}
+            />
+            <span className="hint">公里</span>
+            <button type="button" className="gold" onClick={saveScale}><Save size={14} /> 保存比例尺并重算面积</button>
+            <span className="hint">当前：1 单位 = {kmPerUnit} km</span>
           </div>
         )}
 
@@ -298,7 +350,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               {countries.map(c => (
                 <label key={c.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
                   <input type="checkbox" checked={selectedViewCountryIds.includes(c.id)} onChange={() => toggleViewCountry(c.id)} />
-                  {c.name}
+                  {c.name}{c.area_km2 ? ` (${Number(c.area_km2).toFixed(0)}km²)` : ""}
                 </label>
               ))}
             </div>
@@ -312,7 +364,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               {prefectures.map(p => (
                 <label key={p.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
                   <input type="checkbox" checked={selectedViewPrefIds.includes(p.id)} onChange={() => toggleViewPref(p.id)} />
-                  {p.name}
+                  {p.name}{p.area_km2 ? ` (${Number(p.area_km2).toFixed(0)}km²)` : ""}
                 </label>
               ))}
               {!prefectures.length && <div className="hint">暂无郡</div>}
@@ -327,7 +379,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               {counties.map(c => (
                 <label key={c.id} style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
                   <input type="checkbox" checked={selectedViewCountyIds.includes(c.id)} onChange={() => toggleViewCounty(c.id)} />
-                  {c.name}
+                  {c.name}{c.area_km2 ? ` (${Number(c.area_km2).toFixed(0)}km²)` : ""}
                 </label>
               ))}
               {!counties.length && <div className="hint">暂无县</div>}
@@ -339,20 +391,20 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           <div className="toolbar" style={{ marginBottom: 8 }}>
             <select value={targetCountryId} onChange={e => { setTargetCountryId(e.target.value); setTargetPrefId(""); setTargetCountyId(""); setTargetCityId(""); }} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
               <option value="">选择国家</option>
-              {countries.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {countries.map(c => <option key={c.id} value={c.id}>{c.name}{c.area_km2 ? ` (${Number(c.area_km2).toFixed(0)}km²)` : ""}</option>)}
             </select>
 
             {isEditPref && (
               <select value={targetPrefId} onChange={e => setTargetPrefId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
                 <option value="">选择郡</option>
-                {targetPrefs.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                {targetPrefs.map(p => <option key={p.id} value={p.id}>{p.name}{p.area_km2 ? ` (${Number(p.area_km2).toFixed(0)}km²)` : ""}</option>)}
               </select>
             )}
 
             {isEditCounty && (
               <select value={targetCountyId} onChange={e => setTargetCountyId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
                 <option value="">选择县</option>
-                {targetCounties.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                {targetCounties.map(c => <option key={c.id} value={c.id}>{c.name}{c.area_km2 ? ` (${Number(c.area_km2).toFixed(0)}km²)` : ""}</option>)}
               </select>
             )}
 
@@ -375,7 +427,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
         )}
 
         {isDrawingMode && (
-          <div className="toolbar" style={{ marginBottom: 8 }}>
+          <div className="toolbar" style={{ marginBottom: 8, flexWrap: "wrap" }}>
             <button type="button" className="gold" onClick={placePoint} disabled={!canPlacePoint()}>
               <Plus size={14} /> 放置点（当前 {path.length} 个）
             </button>
@@ -388,7 +440,11 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
             <button type="button" className="gold" onClick={saveShape} disabled={path.length < 3}>
               <Save size={14} /> 闭合并保存
             </button>
+            {path.length >= 3 && <span className="hint">预计面积 {draftArea.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} km²</span>}
             <span className="hint">拖动地图，把准星对准目标位置，再点“放置点”</span>
+            {isEditCountry && selectedCountry && <span className="hint">当前国家面积：{Number(selectedCountry.area || selectedCountry.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
+            {isEditPref && targetPref && <span className="hint">当前郡面积：{Number(targetPref.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
+            {isEditCounty && targetCounty && <span className="hint">当前县面积：{Number(targetCounty.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
           </div>
         )}
 
