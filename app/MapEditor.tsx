@@ -20,6 +20,8 @@ const MODES: [EditMode, string][] = [
   ["city_place", "放置城市"],
 ];
 
+const PALETTE = ["#d7b56e", "#83c9a5", "#8ba8d4", "#d68c8c", "#b38bd4", "#d4b88b", "#7fc7c9", "#c9a0dc", "#d9a066", "#88b27d"];
+
 function polygonArea(points: [number, number][]): number {
   if (points.length < 3) return 0;
   let s = 0;
@@ -29,6 +31,13 @@ function polygonArea(points: [number, number][]): number {
     s += x1 * y2 - x2 * y1;
   }
   return Math.abs(s) / 2;
+}
+
+function labelPos(points?: [number, number][] | null): [number, number] | null {
+  if (!points || points.length === 0) return null;
+  let sx = 0, sy = 0;
+  points.forEach(p => { sx += p[0]; sy += p[1]; });
+  return [sx / points.length, sy / points.length];
 }
 
 export default function MapEditor({ countries, isAdmin, onReload }: { countries: CountryLite[]; isAdmin: boolean; onReload: () => Promise<void> | void }) {
@@ -51,6 +60,8 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [selectedViewPrefIds, setSelectedViewPrefIds] = useState<string[]>([]);
   const [selectedViewCountyIds, setSelectedViewCountyIds] = useState<string[]>([]);
   const [activeFilter, setActiveFilter] = useState<FilterKey>(null);
+
+  const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null);
 
   const [targetCountryId, setTargetCountryId] = useState("");
   const [targetPrefId, setTargetPrefId] = useState("");
@@ -131,6 +142,12 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const centerY = pan.y + viewH / 2;
 
   const draftArea = useMemo(() => polygonArea(path) * kmPerUnit * kmPerUnit, [path, kmPerUnit]);
+
+  function countryColor(countryId: string, explicit?: string | null) {
+    if (explicit) return explicit;
+    const idx = Math.max(0, countries.findIndex(c => c.id === countryId));
+    return PALETTE[idx % PALETTE.length];
+  }
 
   function canPlacePoint() {
     if (!isAdmin || !isDrawingMode) return false;
@@ -273,6 +290,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const hasTargetCounty = isEditCounty && targetCounty && targetCounty.points && targetCounty.points.length >= 3;
 
   const selectedCountry = countries.find(c => c.id === targetCountryId);
+  const highlightedCountry = selectedCountryId ? countries.find(c => c.id === selectedCountryId) : null;
 
   return (
     <div>
@@ -341,6 +359,30 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
             <input type="checkbox" checked={layerCity} onChange={e => setLayerCity(e.target.checked)} /> 城市点
           </label>
+        </div>
+
+        <div className="toolbar" style={{ marginBottom: 8, alignItems: "center" }}>
+          <span className="hint">图例：</span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+            <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#e7ca8d", display: "inline-block" }} /> 首都
+          </span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#83c9a5", display: "inline-block" }} /> 城市
+          </span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+            <span style={{ width: 16, height: 3, background: "#d7b56e", display: "inline-block" }} /> 国家边界
+          </span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+            <span style={{ width: 16, height: 3, background: "#83c9a5", display: "inline-block" }} /> 郡
+          </span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
+            <span style={{ width: 16, height: 3, background: "#8ba8d4", display: "inline-block" }} /> 县
+          </span>
+          {highlightedCountry && (
+            <span className="hint">
+              已选中：<b style={{ color: "#e7ca8d" }}>{highlightedCountry.name}</b>（再点一次取消）
+            </span>
+          )}
         </div>
 
         {activeFilter === "country" && (
@@ -470,48 +512,104 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
+          onClick={() => { if (!isDrawingMode && !isCityPlace) setSelectedCountryId(null); }}
         >
           {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
 
-          {layerCountry && visibleTerritories.map(t => (
-            <polygon key={"t" + t.id}
-              points={(t.points || []).map(p => p.join(",")).join(" ")}
-              fill={(t.color || "#c7a45c") + "33"}
-              stroke={t.color || "#d8bd80"}
-              strokeWidth="2" />
-          ))}
+          {layerCountry && visibleTerritories.map(t => {
+            const c = countryColor(t.country_id, t.color);
+            const isSel = selectedCountryId === t.country_id;
+            const dim = selectedCountryId && !isSel;
+            return (
+              <polygon
+                key={"t" + t.id}
+                points={(t.points || []).map(p => p.join(",")).join(" ")}
+                fill={c}
+                fillOpacity={isSel ? 0.55 : dim ? 0.14 : 0.36}
+                stroke={c}
+                strokeWidth={isSel ? 4 : 2.5}
+                style={{ cursor: "pointer", transition: "fill-opacity .15s" }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (isDrawingMode || isCityPlace) return;
+                  setSelectedCountryId(selectedCountryId === t.country_id ? null : t.country_id);
+                }}
+              />
+            );
+          })}
 
-          {layerPref && visiblePrefs.map(p => (
-            <polygon key={"p" + p.id}
-              points={(p.points || []).map(pt => pt.join(",")).join(" ")}
-              fill={(p.color || "#83c9a5") + "33"}
-              stroke={p.color || "#83c9a5"}
-              strokeWidth="2" />
-          ))}
+          {layerCountry && visibleTerritories.map(t => {
+            const pos = labelPos(t.points);
+            if (!pos) return null;
+            const country = countries.find(c => c.id === t.country_id);
+            const dim = selectedCountryId && selectedCountryId !== t.country_id;
+            return (
+              <text
+                key={"label" + t.id}
+                x={pos[0]}
+                y={pos[1]}
+                textAnchor="middle"
+                fontSize="13"
+                fontWeight="700"
+                fill="#f7edd4"
+                stroke="#08111d"
+                strokeWidth="3.5"
+                paintOrder="stroke"
+                opacity={dim ? 0.25 : 0.95}
+                style={{ pointerEvents: "none", userSelect: "none" }}
+              >
+                {country?.name || "未知国家"}
+              </text>
+            );
+          })}
 
-          {layerCounty && visibleCounties.map(c => (
-            <polygon key={"c" + c.id}
-              points={(c.points || []).map(pt => pt.join(",")).join(" ")}
-              fill={(c.color || "#8ba8d4") + "33"}
-              stroke={c.color || "#8ba8d4"}
-              strokeWidth="2" />
-          ))}
+          {layerPref && visiblePrefs.map(p => {
+            const c = p.color || "#83c9a5";
+            return (
+              <polygon
+                key={"p" + p.id}
+                points={(p.points || []).map(pt => pt.join(",")).join(" ")}
+                fill={c}
+                fillOpacity="0.18"
+                stroke={c}
+                strokeWidth="1.8"
+              />
+            );
+          })}
+
+          {layerCounty && visibleCounties.map(c => {
+            const col = c.color || "#8ba8d4";
+            return (
+              <polygon
+                key={"c" + c.id}
+                points={(c.points || []).map(pt => pt.join(",")).join(" ")}
+                fill={col}
+                fillOpacity="0.16"
+                stroke={col}
+                strokeWidth="1.4"
+              />
+            );
+          })}
 
           {layerCity && cities.filter(c => c.map_x != null && c.map_y != null).map(c => {
             const cx = Number(c.map_x), cy = Number(c.map_y);
             if (c.is_capital) {
               return (
                 <g key={"ct" + c.id} data-city={c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
-                  <circle cx={cx} cy={cy} r="10" fill="#d7b56e" opacity="0.2" />
+                  <circle cx={cx} cy={cy} r="14" fill="#d7b56e" opacity="0.18" />
                   <polygon
-                    points={`${cx},${cy - 8} ${cx + 2.5},${cy - 2.5} ${cx + 8},${cy - 2.5} ${cx + 3.5},${cy + 1} ${cx + 5.5},${cy + 7} ${cx},${cy + 3.5} ${cx - 5.5},${cy + 7} ${cx - 3.5},${cy + 1} ${cx - 8},${cy - 2.5} ${cx - 2.5},${cy - 2.5}`}
-                    fill="#e7ca8d" stroke="#0b1220" strokeWidth="1" />
+                    points={`${cx},${cy - 10} ${cx + 3},${cy - 3} ${cx + 10},${cy - 3} ${cx + 4},${cy + 1.5} ${cx + 6.5},${cy + 8.5} ${cx},${cy + 4} ${cx - 6.5},${cy + 8.5} ${cx - 4},${cy + 1.5} ${cx - 10},${cy - 3} ${cx - 3},${cy - 3}`}
+                    fill="#f3e2b8"
+                    stroke="#08111d"
+                    strokeWidth="1.4"
+                  />
                 </g>
               );
             }
             return (
               <g key={"ct" + c.id} data-city={c.id} onClick={(e) => { e.stopPropagation(); setShowCityLabel(showCityLabel === c.id ? null : c.id); }} style={{ cursor: "pointer" }}>
-                <circle cx={cx} cy={cy} r="5" fill="#83c9a5" stroke="#0b1220" strokeWidth="1.5" />
+                <circle cx={cx} cy={cy} r="6.5" fill="#83c9a5" stroke="#08111d" strokeWidth="2" />
+                <circle cx={cx} cy={cy} r="2" fill="#0b1220" />
               </g>
             );
           })}
@@ -520,14 +618,18 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
             const c = cities.find(x => x.id === showCityLabel);
             if (!c || c.map_x == null || c.map_y == null) return null;
             const cx = Number(c.map_x), cy = Number(c.map_y);
+            const country = countries.find(x => x.id === c.country_id);
             return (
               <g>
-                <rect x={cx + 8} y={cy - 34} width="180" height="34" rx="4" fill="#0d1727" stroke="#d7b56e" />
-                <text x={cx + 14} y={cy - 20} fill="#e7ca8d" fontSize="11" fontWeight="600">
+                <rect x={cx + 10} y={cy - 54} width="210" height="54" rx="5" fill="#0d1727" stroke="#d7b56e" strokeWidth="1.2" opacity="0.97" />
+                <text x={cx + 18} y={cy - 38} fill="#e7ca8d" fontSize="12" fontWeight="700">
                   {c.name}{c.is_capital ? "（首都）" : ""}
                 </text>
-                <text x={cx + 14} y={cy - 6} fill="#91a2b8" fontSize="10">
-                  经济 {Number(c.economy || 0).toLocaleString("zh-CN")}
+                <text x={cx + 18} y={cy - 24} fill="#91a2b8" fontSize="10">
+                  {country?.name || "未知国家"} · 人口 {Number(c.population || 0).toLocaleString("zh-CN")}
+                </text>
+                <text x={cx + 18} y={cy - 10} fill="#83c9a5" fontSize="10">
+                  经济收入 {Number(c.economy || 0).toLocaleString("zh-CN")} · GDP {Number(c.gdp || 0).toLocaleString("zh-CN")}
                 </text>
               </g>
             );
