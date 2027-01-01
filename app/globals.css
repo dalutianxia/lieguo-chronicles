@@ -46,3 +46,196 @@
   .modal{max-height:84dvh;padding:16px}
 }
 .field input[type="checkbox"]{width:16px!important;height:16px!important;padding:0!important;margin:0!important;flex:none;display:inline-block!important}
+/* ===== 列国纪事 · 战略世界观皮肤 ===== */
+body{
+  background:
+    radial-gradient(circle at 18% 0%, #162842 0%, transparent 42%),
+    radial-gradient(circle at 82% 12%, #1a2b3d 0%, transparent 38%),
+    linear-gradient(180deg,#0a111d 0%,#0b1220 46%,#09101a 100%);
+  background-attachment:fixed;
+}
+
+.top{
+  background:linear-gradient(180deg,#101d30 0%,#0c1625 100%);
+  box-shadow:0 6px 24px #0008;
+}
+.brand b{font-weight:700;text-shadow:0 2px 10px #0008}
+.seal{
+  background:linear-gradient(145deg,#142238,#0b1320);
+  box-shadow:inset 0 0 12px #d7b56e22,0 4px 14px #0008;
+}
+
+aside{
+  background:linear-gradient(180deg,#0d1828 0%,#0a1320 100%);
+  box-shadow:6px 0 24px #0006;
+}
+.navitem{
+  border:1px solid transparent;
+  transition:.18s;
+}
+.navitem:hover{
+  background:#16263b;
+  border-color:#34465e;
+  transform:translateX(2px);
+}
+.navitem.active{
+  background:linear-gradient(90deg,#1b2d45,#132238);
+  border-color:#8b7445;
+  box-shadow:inset 3px 0 0 #d7b56e,0 0 18px #d7b56e14;
+}
+
+main{animation:fadeIn .35s ease}
+@keyframes fadeIn{from{opacity:.45;transform:translateY(4px)}to{opacity:1;transform:none}}
+
+.panel{
+  background:linear-gradient(180deg,#121f31 0%,#101a2a 100%);
+  border:1px solid #2e4158;
+  box-shadow:0 10px 28px #0005,inset 0 1px 0 #ffffff08;
+}
+.panel h2{
+  letter-spacing:.5px;
+  color:#f0dfb8;
+  text-shadow:0 1px 0 #000;
+}
+.pagehead h1{
+  color:#f3e7c6;
+  text-shadow:0 2px 14px #d7b56e22;
+}
+.eyebrow{
+  color:#c7a45c;
+  text-shadow:0 0 12px #d7b56e33;
+}
+
+.stat{
+  background:
+    radial-gradient(circle at 100% 0%, #d7b56e12 0%, transparent 36%),
+    linear-gradient(180deg,#142235 0%,#101b2b 100%);
+  border:1px solid #31445b;
+  box-shadow:0 8px 22px #0005,inset 0 1px 0 #ffffff08;
+  transition:.18s;
+}
+.stat:hover{
+  border-color:#7d6940;
+  transform:translateY(-2px);
+}
+.stat strong{
+  color:#f7edd4;
+  text-shadow:0 0 18px #d7b56e22;
+  letter-spacing:.5px;
+}
+.stathead i{filter:drop-shadow(0 0 6px #d7b56e55)}
+
+.gold{
+  background:linear-gradient(180deg,#e7ca8d 0%,#c9a45f 100%);
+  color:#142033;
+  box-shadow:0 4px 16px #d7b56e33;
+  transition:.18s;
+}
+.gold:hover{
+  filter:brightness(1.08);
+  transform:translateY(-1px);
+  box-shadow:0 6px 20px #d7b56e44;
+}
+.secondary{
+  background:linear-gradient(180deg,#1b2b40 0%,#152236 100%);
+  box-shadow:0 3px 10px #0004;
+  transition:.18s;
+}
+.secondary:hover{
+  border-color:#6d7f97;
+  transform:translateY(-1px);
+}
+.danger{
+  background:linear-gradient(180deg,#5a2b36 0%,#44202a 100%);
+  box-shadow:0 3px 10px #0004;
+}
+.ghost:hover{color:#e7ca8d}
+
+.role,.count,.cc-rank,.rel-badge{
+  background:#0c1625;
+  box-shadow:inset 0 0 10px #d7b56e0d;
+}
+.role.admin{
+  color:#a9e0c2;
+  border-color:#4e7f69;
+  box-shadow:0 0 12px #83c9a522;
+}
+
+.tablewrap{
+  border-radius:10px;
+  background:#0d1727;
+  padding:2px 6px;
+  border:1px solid #24354a;
+}
+table th{
+  color:#c7a45c;
+  font-weight:600;
+  letter-spacing:.5px;
+  border-bottom:1px solid #3a4c62;
+}
+table td{border-bottom:1px solid #1f2d40}
+tbody tr{transition:.12s}
+tbody tr:hover{background:#15263a}
+
+.field input,.field textarea,.field select,
+.toolbar select,.search input,.chat-nick,.chat-inputrow input{
+  background:linear-gradient(180deg,#0b1524,#0a1320);
+  border-color:#33465d;
+  box-shadow:inset 0 2px 6px #0006;
+}
+.field input:focus,.field textarea:focus,.field select:focus{
+  border-color:#d7b56e;
+  box-shadow:0 0 0 2px #d7b56e22,inset 0 2px 6px #0006;
+}
+
+.modalback{
+  background:#000a;
+  backdrop-filter:blur(4px);
+}
+.modal{
+  background:linear-gradient(180deg,#142235,#0f1a2a);
+  border:1px solid #6d5a35;
+  box-shadow:0 20px 60px #000c,0 0 32px #d7b56e18;
+}
+
+.mapcanvas{
+  background:
+    radial-gradient(circle at 50% 50%, #122238 0%, #091321 75%);
+  border:1px solid #3a4d63;
+  box-shadow:inset 0 0 40px #0008,0 10px 30px #0006;
+}
+.mapoverlay b{color:#e7ca8d}
+
+.timeline{position:relative}
+.timeline i{
+  box-shadow:0 0 10px #d7b56eaa;
+}
+.timeline:hover{
+  background:#15263a;
+  border-radius:6px;
+}
+
+.notice{
+  background:linear-gradient(180deg,#342d1e,#2a2418);
+  box-shadow:inset 0 0 18px #d7b56e12;
+}
+
+.chat-fab{
+  box-shadow:0 8px 24px #0008,0 0 18px #d7b56e44;
+}
+.chat-panel{
+  border-color:#6d5a35;
+  box-shadow:0 16px 48px #000c,0 0 24px #d7b56e18;
+}
+
+@media(max-width:900px){
+  .panel{padding:15px}
+  .top{box-shadow:0 4px 16px #0007}
+  .stat strong{font-size:22px}
+}
+@media(max-width:480px){
+  .pagehead h1{font-size:23px}
+  .panel h2{font-size:15px}
+  .stat{padding:12px}
+  .gold,.secondary,.danger{padding:8px 11px}
+}
