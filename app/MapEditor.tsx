@@ -60,7 +60,6 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [selectedViewPrefIds, setSelectedViewPrefIds] = useState<string[]>([]);
   const [selectedViewCountyIds, setSelectedViewCountyIds] = useState<string[]>([]);
   const [activeFilter, setActiveFilter] = useState<FilterKey>(null);
-
   const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null);
 
   const [targetCountryId, setTargetCountryId] = useState("");
@@ -72,10 +71,14 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const [path, setPath] = useState<[number, number][]>([]);
+
+  const [editPoints, setEditPoints] = useState<[number, number][]>([]);
+  const [draggingVertex, setDraggingVertex] = useState<number | null>(null);
+  const [lastPointInfo, setLastPointInfo] = useState("");
   const [showCityLabel, setShowCityLabel] = useState<string | null>(null);
 
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+  const loadedTargetRef = useRef<string>("");
 
   async function loadAll() {
     const [m, sc, t, p, c, ct] = await Promise.all([
@@ -100,6 +103,36 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
   useEffect(() => { loadAll(); }, []);
 
+  const isEditCountry = mode === "edit_country";
+  const isEditPref = mode === "edit_prefecture";
+  const isEditCounty = mode === "edit_county";
+  const isCityPlace = mode === "city_place";
+  const isDrawingMode = isEditCountry || isEditPref || isEditCounty;
+
+  useEffect(() => {
+    const key =
+      isEditCountry && targetCountryId ? `c:${targetCountryId}` :
+      isEditPref && targetPrefId ? `p:${targetPrefId}` :
+      isEditCounty && targetCountyId ? `k:${targetCountyId}` : "";
+    if (!key) { loadedTargetRef.current = ""; setEditPoints([]); return; }
+    if (loadedTargetRef.current === key) return;
+    loadedTargetRef.current = key;
+
+    if (isEditCountry) {
+      const t = territories.find(x => x.country_id === targetCountryId);
+      setEditPoints(t?.points || []);
+      if (t?.color) setColor(t.color);
+    } else if (isEditPref) {
+      const p = prefectures.find(x => x.id === targetPrefId);
+      setEditPoints(p?.points || []);
+      if (p?.color) setColor(p.color);
+    } else if (isEditCounty) {
+      const c = counties.find(x => x.id === targetCountyId);
+      setEditPoints(c?.points || []);
+      if (c?.color) setColor(c.color);
+    }
+  }, [isEditCountry, isEditPref, isEditCounty, targetCountryId, targetPrefId, targetCountyId, territories, prefectures, counties]);
+
   async function saveScale() {
     const val = Number(scaleInput);
     if (!(val > 0)) return alert("比例尺必须大于 0");
@@ -114,7 +147,9 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
   function changeMode(m: EditMode) {
     setMode(m);
-    setPath([]);
+    loadedTargetRef.current = "";
+    setEditPoints([]);
+    setDraggingVertex(null);
     if (m === "edit_country") setLayerCountry(true);
     if (m === "edit_prefecture") setLayerPref(true);
     if (m === "edit_county") setLayerCounty(true);
@@ -131,17 +166,10 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     return [Math.round(p.x), Math.round(p.y)];
   }
 
-  const isEditCountry = mode === "edit_country";
-  const isEditPref = mode === "edit_prefecture";
-  const isEditCounty = mode === "edit_county";
-  const isCityPlace = mode === "city_place";
-  const isDrawingMode = isEditCountry || isEditPref || isEditCounty;
-
   const viewW = 1000 / zoom, viewH = 600 / zoom;
   const centerX = pan.x + viewW / 2;
   const centerY = pan.y + viewH / 2;
-
-  const draftArea = useMemo(() => polygonArea(path) * kmPerUnit * kmPerUnit, [path, kmPerUnit]);
+  const draftArea = useMemo(() => polygonArea(editPoints) * kmPerUnit * kmPerUnit, [editPoints, kmPerUnit]);
 
   function countryColor(countryId: string, explicit?: string | null) {
     if (explicit) return explicit;
@@ -161,6 +189,17 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     const targetEl = e.target as Element;
     if (targetEl.closest("[data-city]")) return;
 
+    const vertexEl = targetEl.closest("[data-vertex]");
+    if (vertexEl && isDrawingMode) {
+      const idx = Number(vertexEl.getAttribute("data-vertex"));
+      if (!isNaN(idx)) {
+        setDraggingVertex(idx);
+        dragRef.current = { x: e.clientX, y: e.clientY, panX: pan.x, panY: pan.y };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+
     if (isCityPlace && targetCityId && !dragging) {
       const p = toSvgPoint(e);
       if (p) placeCity(p);
@@ -172,6 +211,19 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   }
 
   function onPointerMove(e: React.PointerEvent<SVGSVGElement>) {
+    if (draggingVertex !== null) {
+      const p = toSvgPoint(e);
+      if (p) {
+        setEditPoints(prev => {
+          if (draggingVertex >= prev.length) return prev;
+          const arr = prev.slice();
+          arr[draggingVertex] = p;
+          return arr;
+        });
+        setLastPointInfo(`${p[0]}, ${p[1]}`);
+      }
+      return;
+    }
     if (dragRef.current) {
       const dx = e.clientX - dragRef.current.x;
       const dy = e.clientY - dragRef.current.y;
@@ -184,36 +236,60 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     }
   }
 
-  function onPointerUp() { dragRef.current = null; }
+  function onPointerUp(e: React.PointerEvent<SVGSVGElement>) {
+    if (draggingVertex !== null) {
+      const start = dragRef.current;
+      const moved = start ? Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4 : false;
+      const idx = draggingVertex;
+      setDraggingVertex(null);
+      dragRef.current = null;
+      if (!moved) {
+        setEditPoints(prev => {
+          if (prev.length <= 3) return prev;
+          return prev.filter((_, i) => i !== idx);
+        });
+      }
+      return;
+    }
+    dragRef.current = null;
+  }
 
   function placePoint() {
     if (!canPlacePoint()) return alert("请先选择要编辑的国家/郡/县");
-    setPath(prev => [...prev, [Math.round(centerX), Math.round(centerY)]]);
+    const p: [number, number] = [Math.round(centerX), Math.round(centerY)];
+    setEditPoints(prev => [...prev, p]);
+    setLastPointInfo(`${p[0]}, ${p[1]}`);
   }
 
   function undoPoint() {
-    setPath(prev => prev.slice(0, -1));
+    setEditPoints(prev => prev.slice(0, -1));
   }
 
   async function saveShape() {
-    if (path.length < 3) return alert("至少需要 3 个点才能闭合保存");
+    if (editPoints.length < 3) return alert("至少需要 3 个点才能闭合保存");
     if (!isAdmin) return;
-    if (isEditCountry) {
-      if (!targetCountryId) return alert("请选择国家");
-      const r = await supabase.from("territories").insert({ country_id: targetCountryId, points: path, color });
-      if (r.error) return alert("保存失败：" + r.error.message);
-    } else if (isEditPref) {
-      if (!targetPrefId) return alert("请选择郡");
-      const r = await supabase.from("prefectures").update({ points: path, color }).eq("id", targetPrefId);
-      if (r.error) return alert("保存失败：" + r.error.message);
-    } else if (isEditCounty) {
-      if (!targetCountyId) return alert("请选择县");
-      const r = await supabase.from("counties").update({ points: path, color }).eq("id", targetCountyId);
-      if (r.error) return alert("保存失败：" + r.error.message);
+    try {
+      if (isEditCountry) {
+        if (!targetCountryId) return alert("请选择国家");
+        const del = await supabase.from("territories").delete().eq("country_id", targetCountryId);
+        if (del.error) throw del.error;
+        const r = await supabase.from("territories").insert({ country_id: targetCountryId, points: editPoints, color });
+        if (r.error) throw r.error;
+      } else if (isEditPref) {
+        if (!targetPrefId) return alert("请选择郡");
+        const r = await supabase.from("prefectures").update({ points: editPoints, color }).eq("id", targetPrefId);
+        if (r.error) throw r.error;
+      } else if (isEditCounty) {
+        if (!targetCountyId) return alert("请选择县");
+        const r = await supabase.from("counties").update({ points: editPoints, color }).eq("id", targetCountyId);
+        if (r.error) throw r.error;
+      }
+      await loadAll();
+      await onReload();
+      alert("边界已保存");
+    } catch (err: any) {
+      alert("保存失败：" + (err?.message || String(err)));
     }
-    setPath([]);
-    await loadAll();
-    await onReload();
   }
 
   async function clearTarget() {
@@ -228,6 +304,8 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
       const r = await supabase.from("counties").update({ points: null }).eq("id", targetCountyId);
       if (r.error) return alert("清除县界失败：" + r.error.message);
     } else return;
+    loadedTargetRef.current = "";
+    setEditPoints([]);
     await loadAll();
     await onReload();
   }
@@ -292,12 +370,16 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const selectedCountry = countries.find(c => c.id === targetCountryId);
   const highlightedCountry = selectedCountryId ? countries.find(c => c.id === selectedCountryId) : null;
 
+  const editingCountryId = isEditCountry ? targetCountryId : "";
+  const editingPrefId = isEditPref ? targetPrefId : "";
+  const editingCountyId = isEditCounty ? targetCountyId : "";
+
   return (
     <div>
       <div className="panel maptools" style={{ marginBottom: 12 }}>
         <div className="panelhead">
           <h2>世界地图工作台</h2>
-          <span className="hint">拖动地图 → 点“放置点” → 闭合并保存 · 自动计算面积</span>
+          <span className="hint">拖动地图 → 放置点/拖动顶点 → 闭合并保存 · 自动面积</span>
         </div>
 
         {isAdmin && (
@@ -313,13 +395,8 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           <div className="toolbar" style={{ marginBottom: 8 }}>
             <Ruler size={14} />
             <span className="hint">比例尺：每 1 地图单位 ≈</span>
-            <input
-              type="number"
-              step="0.1"
-              value={scaleInput}
-              onChange={e => setScaleInput(Number(e.target.value) || 0)}
-              style={{ width: 90, background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "6px", color: "var(--text)" }}
-            />
+            <input type="number" step="0.1" value={scaleInput} onChange={e => setScaleInput(Number(e.target.value) || 0)}
+              style={{ width: 90, background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "6px", color: "var(--text)" }} />
             <span className="hint">公里</span>
             <button type="button" className="gold" onClick={saveScale}><Save size={14} /> 保存比例尺并重算面积</button>
             <span className="hint">当前：1 单位 = {kmPerUnit} km</span>
@@ -328,9 +405,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
         <div className="toolbar" style={{ marginBottom: 8 }}>
           {MODES.map(([id, label]) => (
-            <button key={id} className={mode === id ? "gold" : "secondary"} onClick={() => changeMode(id)}>
-              {label}
-            </button>
+            <button key={id} className={mode === id ? "gold" : "secondary"} onClick={() => changeMode(id)}>{label}</button>
           ))}
         </div>
 
@@ -341,21 +416,18 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           <button type="button" className="secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setActiveFilter(activeFilter === "country" ? null : "country")}>
             筛选国家{selectedViewCountryIds.length ? `(${selectedViewCountryIds.length})` : ""}
           </button>
-
           <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
             <input type="checkbox" checked={layerPref} onChange={e => setLayerPref(e.target.checked)} /> 郡边界
           </label>
           <button type="button" className="secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setActiveFilter(activeFilter === "pref" ? null : "pref")}>
             筛选郡{selectedViewPrefIds.length ? `(${selectedViewPrefIds.length})` : ""}
           </button>
-
           <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
             <input type="checkbox" checked={layerCounty} onChange={e => setLayerCounty(e.target.checked)} /> 县边界
           </label>
           <button type="button" className="secondary" style={{ padding: "4px 8px", fontSize: 11 }} onClick={() => setActiveFilter(activeFilter === "county" ? null : "county")}>
             筛选县{selectedViewCountyIds.length ? `(${selectedViewCountyIds.length})` : ""}
           </button>
-
           <label style={{ display: "inline-flex", gap: 5, alignItems: "center", fontSize: 12 }}>
             <input type="checkbox" checked={layerCity} onChange={e => setLayerCity(e.target.checked)} /> 城市点
           </label>
@@ -363,26 +435,12 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
         <div className="toolbar" style={{ marginBottom: 8, alignItems: "center" }}>
           <span className="hint">图例：</span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
-            <span style={{ width: 10, height: 10, borderRadius: "50%", background: "#e7ca8d", display: "inline-block" }} /> 首都
-          </span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
-            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#83c9a5", display: "inline-block" }} /> 城市
-          </span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
-            <span style={{ width: 16, height: 3, background: "#d7b56e", display: "inline-block" }} /> 国家边界
-          </span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
-            <span style={{ width: 16, height: 3, background: "#83c9a5", display: "inline-block" }} /> 郡
-          </span>
-          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}>
-            <span style={{ width: 16, height: 3, background: "#8ba8d4", display: "inline-block" }} /> 县
-          </span>
-          {highlightedCountry && (
-            <span className="hint">
-              已选中：<b style={{ color: "#e7ca8d" }}>{highlightedCountry.name}</b>（再点一次取消）
-            </span>
-          )}
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}><span style={{ width: 10, height: 10, borderRadius: "50%", background: "#e7ca8d", display: "inline-block" }} /> 首都</span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}><span style={{ width: 8, height: 8, borderRadius: "50%", background: "#83c9a5", display: "inline-block" }} /> 城市</span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}><span style={{ width: 16, height: 3, background: "#d7b56e", display: "inline-block" }} /> 国家</span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}><span style={{ width: 16, height: 3, background: "#83c9a5", display: "inline-block" }} /> 郡</span>
+          <span style={{ display: "inline-flex", gap: 4, alignItems: "center", fontSize: 11 }}><span style={{ width: 16, height: 3, background: "#8ba8d4", display: "inline-block" }} /> 县</span>
+          {highlightedCountry && <span className="hint">已选中：<b style={{ color: "#e7ca8d" }}>{highlightedCountry.name}</b>（再点取消）</span>}
         </div>
 
         {activeFilter === "country" && (
@@ -431,27 +489,31 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
         {(isEditCountry || isEditPref || isEditCounty || isCityPlace) && isAdmin && (
           <div className="toolbar" style={{ marginBottom: 8 }}>
-            <select value={targetCountryId} onChange={e => { setTargetCountryId(e.target.value); setTargetPrefId(""); setTargetCountyId(""); setTargetCityId(""); }} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+            <select value={targetCountryId} onChange={e => { setTargetCountryId(e.target.value); setTargetPrefId(""); setTargetCountyId(""); setTargetCityId(""); }}
+              style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
               <option value="">选择国家</option>
               {countries.map(c => <option key={c.id} value={c.id}>{c.name}{c.area_km2 ? ` (${Number(c.area_km2).toFixed(0)}km²)` : ""}</option>)}
             </select>
 
             {isEditPref && (
-              <select value={targetPrefId} onChange={e => setTargetPrefId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+              <select value={targetPrefId} onChange={e => setTargetPrefId(e.target.value)}
+                style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
                 <option value="">选择郡</option>
                 {targetPrefs.map(p => <option key={p.id} value={p.id}>{p.name}{p.area_km2 ? ` (${Number(p.area_km2).toFixed(0)}km²)` : ""}</option>)}
               </select>
             )}
 
             {isEditCounty && (
-              <select value={targetCountyId} onChange={e => setTargetCountyId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+              <select value={targetCountyId} onChange={e => setTargetCountyId(e.target.value)}
+                style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
                 <option value="">选择县</option>
                 {targetCounties.map(c => <option key={c.id} value={c.id}>{c.name}{c.area_km2 ? ` (${Number(c.area_km2).toFixed(0)}km²)` : ""}</option>)}
               </select>
             )}
 
             {isCityPlace && (
-              <select value={targetCityId} onChange={e => setTargetCityId(e.target.value)} style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
+              <select value={targetCityId} onChange={e => setTargetCityId(e.target.value)}
+                style={{ background: "#0b1524", border: "1px solid var(--line)", borderRadius: 6, padding: "7px", color: "var(--text)" }}>
                 <option value="">选择城市</option>
                 {targetCities.map(c => <option key={c.id} value={c.id}>{c.name}{c.is_capital ? "（首都）" : ""}</option>)}
               </select>
@@ -459,7 +521,8 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
 
             {(isEditCountry || isEditPref || isEditCounty) && (
               <>
-                <input type="color" value={color} onChange={e => setColor(e.target.value)} title="边界颜色" style={{ width: 38, height: 34, padding: 0, border: "1px solid var(--line)", borderRadius: 6, background: "#0b1524" }} />
+                <input type="color" value={color} onChange={e => setColor(e.target.value)} title="边界颜色"
+                  style={{ width: 38, height: 34, padding: 0, border: "1px solid var(--line)", borderRadius: 6, background: "#0b1524" }} />
                 <button type="button" className="danger" onClick={clearTarget} disabled={!(hasTargetCountryTerritory || hasTargetPref || hasTargetCounty)}>
                   <Trash2 size={14} /> 删除已保存边界
                 </button>
@@ -471,22 +534,23 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
         {isDrawingMode && (
           <div className="toolbar" style={{ marginBottom: 8, flexWrap: "wrap" }}>
             <button type="button" className="gold" onClick={placePoint} disabled={!canPlacePoint()}>
-              <Plus size={14} /> 放置点（当前 {path.length} 个）
+              <Plus size={14} /> 放置点（当前 {editPoints.length} 个）
             </button>
-            <button type="button" className="secondary" onClick={undoPoint} disabled={!path.length}>
+            <button type="button" className="secondary" onClick={undoPoint} disabled={!editPoints.length}>
               <Undo2 size={14} /> 撤销上一点
             </button>
-            <button type="button" className="secondary" onClick={() => setPath([])} disabled={!path.length}>
+            <button type="button" className="secondary" onClick={() => setEditPoints([])} disabled={!editPoints.length}>
               <Trash2 size={14} /> 清空
             </button>
-            <button type="button" className="gold" onClick={saveShape} disabled={path.length < 3}>
+            <button type="button" className="gold" onClick={saveShape} disabled={editPoints.length < 3}>
               <Save size={14} /> 闭合并保存
             </button>
-            {path.length >= 3 && <span className="hint">预计面积 {draftArea.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} km²</span>}
-            <span className="hint">拖动地图，把准星对准目标位置，再点“放置点”</span>
-            {isEditCountry && selectedCountry && <span className="hint">当前国家面积：{Number(selectedCountry.area || selectedCountry.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
-            {isEditPref && targetPref && <span className="hint">当前郡面积：{Number(targetPref.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
-            {isEditCounty && targetCounty && <span className="hint">当前县面积：{Number(targetCounty.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
+            {editPoints.length >= 3 && <span className="hint">预计面积 {draftArea.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} km²</span>}
+            {lastPointInfo && <span className="hint">最近坐标：{lastPointInfo}</span>}
+            <span className="hint">拖顶点微调，点击顶点删除；拖地图移动，准星放置点</span>
+            {isEditCountry && selectedCountry && <span className="hint">国家面积：{Number(selectedCountry.area || selectedCountry.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
+            {isEditPref && targetPref && <span className="hint">郡面积：{Number(targetPref.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
+            {isEditCounty && targetCounty && <span className="hint">县面积：{Number(targetCounty.area_km2 || 0).toLocaleString("zh-CN")} km²</span>}
           </div>
         )}
 
@@ -507,7 +571,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
       <div className="panel mapcanvas" style={{ height: 560, position: "relative" }}>
         <svg
           viewBox={`${pan.x} ${pan.y} ${viewW} ${viewH}`}
-          style={{ touchAction: "none", cursor: isCityPlace ? "crosshair" : "grab" }}
+          style={{ touchAction: "none", cursor: isCityPlace ? "crosshair" : draggingVertex !== null ? "grabbing" : "grab" }}
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
@@ -517,6 +581,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
 
           {layerCountry && visibleTerritories.map(t => {
+            if (editingCountryId && t.country_id === editingCountryId) return null;
             const c = countryColor(t.country_id, t.color);
             const isSel = selectedCountryId === t.country_id;
             const dim = selectedCountryId && !isSel;
@@ -539,6 +604,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           })}
 
           {layerCountry && visibleTerritories.map(t => {
+            if (editingCountryId && t.country_id === editingCountryId) return null;
             const pos = labelPos(t.points);
             if (!pos) return null;
             const country = countries.find(c => c.id === t.country_id);
@@ -564,6 +630,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           })}
 
           {layerPref && visiblePrefs.map(p => {
+            if (editingPrefId && p.id === editingPrefId) return null;
             const c = p.color || "#83c9a5";
             return (
               <polygon
@@ -578,6 +645,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           })}
 
           {layerCounty && visibleCounties.map(c => {
+            if (editingCountyId && c.id === editingCountyId) return null;
             const col = c.color || "#8ba8d4";
             return (
               <polygon
@@ -599,10 +667,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
                   <circle cx={cx} cy={cy} r="14" fill="#d7b56e" opacity="0.18" />
                   <polygon
                     points={`${cx},${cy - 10} ${cx + 3},${cy - 3} ${cx + 10},${cy - 3} ${cx + 4},${cy + 1.5} ${cx + 6.5},${cy + 8.5} ${cx},${cy + 4} ${cx - 6.5},${cy + 8.5} ${cx - 4},${cy + 1.5} ${cx - 10},${cy - 3} ${cx - 3},${cy - 3}`}
-                    fill="#f3e2b8"
-                    stroke="#08111d"
-                    strokeWidth="1.4"
-                  />
+                    fill="#f3e2b8" stroke="#08111d" strokeWidth="1.4" />
                 </g>
               );
             }
@@ -622,27 +687,31 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
             return (
               <g>
                 <rect x={cx + 10} y={cy - 54} width="210" height="54" rx="5" fill="#0d1727" stroke="#d7b56e" strokeWidth="1.2" opacity="0.97" />
-                <text x={cx + 18} y={cy - 38} fill="#e7ca8d" fontSize="12" fontWeight="700">
-                  {c.name}{c.is_capital ? "（首都）" : ""}
-                </text>
-                <text x={cx + 18} y={cy - 24} fill="#91a2b8" fontSize="10">
-                  {country?.name || "未知国家"} · 人口 {Number(c.population || 0).toLocaleString("zh-CN")}
-                </text>
-                <text x={cx + 18} y={cy - 10} fill="#83c9a5" fontSize="10">
-                  经济收入 {Number(c.economy || 0).toLocaleString("zh-CN")} · GDP {Number(c.gdp || 0).toLocaleString("zh-CN")}
-                </text>
+                <text x={cx + 18} y={cy - 38} fill="#e7ca8d" fontSize="12" fontWeight="700">{c.name}{c.is_capital ? "（首都）" : ""}</text>
+                <text x={cx + 18} y={cy - 24} fill="#91a2b8" fontSize="10">{country?.name || "未知国家"} · 人口 {Number(c.population || 0).toLocaleString("zh-CN")}</text>
+                <text x={cx + 18} y={cy - 10} fill="#83c9a5" fontSize="10">经济收入 {Number(c.economy || 0).toLocaleString("zh-CN")} · GDP {Number(c.gdp || 0).toLocaleString("zh-CN")}</text>
               </g>
             );
           })()}
 
-          {path.length > 0 && (
+          {isDrawingMode && editPoints.length > 0 && (
             <>
-              <polyline points={path.map(p => p.join(",")).join(" ")} fill={path.length >= 3 ? color + "33" : "none"} stroke={color} strokeWidth="3" />
-              {path.length >= 3 && (
-                <line x1={path[path.length - 1][0]} y1={path[path.length - 1][1]} x2={path[0][0]} y2={path[0][1]} stroke={color} strokeWidth="2" strokeDasharray="4 4" />
+              <polyline points={editPoints.map(p => p.join(",")).join(" ")} fill={editPoints.length >= 3 ? color + "33" : "none"} stroke={color} strokeWidth="3" />
+              {editPoints.length >= 3 && (
+                <line x1={editPoints[editPoints.length - 1][0]} y1={editPoints[editPoints.length - 1][1]} x2={editPoints[0][0]} y2={editPoints[0][1]} stroke={color} strokeWidth="2" strokeDasharray="4 4" />
               )}
-              {path.map((p, i) => (
-                <circle key={i} cx={p[0]} cy={p[1]} r={i === 0 ? 6 : 4} fill={i === 0 ? "#e6c477" : "#83c9a5"} stroke="#0b1220" strokeWidth="1" />
+              {editPoints.map((p, i) => (
+                <circle
+                  key={"v" + i}
+                  cx={p[0]}
+                  cy={p[1]}
+                  r={draggingVertex === i ? 9 : (i === 0 ? 6 : 5)}
+                  fill={draggingVertex === i ? "#f0a6ae" : (i === 0 ? "#e6c477" : "#83c9a5")}
+                  stroke="#08111d"
+                  strokeWidth="1.5"
+                  data-vertex={i}
+                  style={{ cursor: "pointer" }}
+                />
               ))}
             </>
           )}
