@@ -77,6 +77,8 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const [lastPointInfo, setLastPointInfo] = useState("");
   const [showCityLabel, setShowCityLabel] = useState<string | null>(null);
 
+  const [selectedTerritoryId, setSelectedTerritoryId] = useState<string | null>(null);
+
   const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const loadedTargetRef = useRef<string>("");
 
@@ -109,24 +111,44 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const isCityPlace = mode === "city_place";
   const isDrawingMode = isEditCountry || isEditPref || isEditCounty;
 
-  useEffect(() => {
-    const key =
-      isEditCountry && targetCountryId ? `c:${targetCountryId}` :
-      isEditPref && targetPrefId ? `p:${targetPrefId}` :
-      isEditCounty && targetCountyId ? `k:${targetCountyId}` : "";
-    if (!key) { loadedTargetRef.current = ""; setEditPoints([]); return; }
-    if (loadedTargetRef.current === key) return;
-    loadedTargetRef.current = key;
+  const countryTerritories = useMemo(
+    () => (isEditCountry && targetCountryId ? territories.filter(t => t.country_id === targetCountryId) : []),
+    [territories, isEditCountry, targetCountryId]
+  );
 
+  useEffect(() => {
     if (isEditCountry) {
-      const t = territories.find(x => x.country_id === targetCountryId);
-      setEditPoints(t?.points || []);
-      if (t?.color) setColor(t.color);
+      if (!targetCountryId) {
+        setEditPoints([]);
+        setSelectedTerritoryId(null);
+        loadedTargetRef.current = "";
+        return;
+      }
+      const key = `c:${targetCountryId}`;
+      if (loadedTargetRef.current === key || (loadedTargetRef.current && loadedTargetRef.current.startsWith("t:") && territories.some(t => t.id === loadedTargetRef.current!.slice(2) && t.country_id === targetCountryId))) return;
+      loadedTargetRef.current = key;
+      const list = territories.filter(t => t.country_id === targetCountryId);
+      if (list.length > 0) {
+        setSelectedTerritoryId(list[0].id);
+        setEditPoints(list[0].points || []);
+        if (list[0].color) setColor(list[0].color);
+      } else {
+        setSelectedTerritoryId(null);
+        setEditPoints([]);
+      }
     } else if (isEditPref) {
+      if (!targetPrefId) { setEditPoints([]); loadedTargetRef.current = ""; return; }
+      const key = `p:${targetPrefId}`;
+      if (loadedTargetRef.current === key) return;
+      loadedTargetRef.current = key;
       const p = prefectures.find(x => x.id === targetPrefId);
       setEditPoints(p?.points || []);
       if (p?.color) setColor(p.color);
     } else if (isEditCounty) {
+      if (!targetCountyId) { setEditPoints([]); loadedTargetRef.current = ""; return; }
+      const key = `k:${targetCountyId}`;
+      if (loadedTargetRef.current === key) return;
+      loadedTargetRef.current = key;
       const c = counties.find(x => x.id === targetCountyId);
       setEditPoints(c?.points || []);
       if (c?.color) setColor(c.color);
@@ -150,6 +172,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     loadedTargetRef.current = "";
     setEditPoints([]);
     setDraggingVertex(null);
+    setSelectedTerritoryId(null);
     if (m === "edit_country") setLayerCountry(true);
     if (m === "edit_prefecture") setLayerPref(true);
     if (m === "edit_county") setLayerCounty(true);
@@ -265,16 +288,51 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     setEditPoints(prev => prev.slice(0, -1));
   }
 
+  function selectTerritory(t: Territory) {
+    loadedTargetRef.current = `t:${t.id}`;
+    setSelectedTerritoryId(t.id);
+    setEditPoints(t.points || []);
+    if (t.color) setColor(t.color);
+    setDraggingVertex(null);
+  }
+
+  function startNewTerritory() {
+    if (!targetCountryId) return alert("请先选择国家");
+    loadedTargetRef.current = `new:${targetCountryId}`;
+    setSelectedTerritoryId(null);
+    setEditPoints([]);
+    setDraggingVertex(null);
+  }
+
+  async function deleteSelectedTerritory() {
+    if (!selectedTerritoryId) return alert("未选中任何区域");
+    if (!confirm("删除这个区域块？其他区域不受影响。")) return;
+    const r = await supabase.from("territories").delete().eq("id", selectedTerritoryId);
+    if (r.error) return alert("删除失败：" + r.error.message);
+    loadedTargetRef.current = "";
+    setSelectedTerritoryId(null);
+    setEditPoints([]);
+    await loadAll();
+    await onReload();
+  }
+
   async function saveShape() {
     if (editPoints.length < 3) return alert("至少需要 3 个点才能闭合保存");
     if (!isAdmin) return;
     try {
       if (isEditCountry) {
         if (!targetCountryId) return alert("请选择国家");
-        const del = await supabase.from("territories").delete().eq("country_id", targetCountryId);
-        if (del.error) throw del.error;
-        const r = await supabase.from("territories").insert({ country_id: targetCountryId, points: editPoints, color });
-        if (r.error) throw r.error;
+        if (selectedTerritoryId) {
+          const r = await supabase.from("territories").update({ points: editPoints, color }).eq("id", selectedTerritoryId);
+          if (r.error) throw r.error;
+        } else {
+          const r = await supabase.from("territories").insert({ country_id: targetCountryId, points: editPoints, color }).select("*").single();
+          if (r.error) throw r.error;
+          if (r.data?.id) {
+            setSelectedTerritoryId(r.data.id);
+            loadedTargetRef.current = `t:${r.data.id}`;
+          }
+        }
       } else if (isEditPref) {
         if (!targetPrefId) return alert("请选择郡");
         const r = await supabase.from("prefectures").update({ points: editPoints, color }).eq("id", targetPrefId);
@@ -293,19 +351,26 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   }
 
   async function clearTarget() {
-    if (!confirm("清除所选对象已保存的地图边界？")) return;
     if (isEditCountry && targetCountryId) {
+      if (!confirm("删除该国家的全部区域块？")) return;
       const r = await supabase.from("territories").delete().eq("country_id", targetCountryId);
       if (r.error) return alert("删除国界失败：" + r.error.message);
+      loadedTargetRef.current = "";
+      setSelectedTerritoryId(null);
+      setEditPoints([]);
     } else if (isEditPref && targetPrefId) {
+      if (!confirm("清除该郡边界？")) return;
       const r = await supabase.from("prefectures").update({ points: null }).eq("id", targetPrefId);
       if (r.error) return alert("清除郡界失败：" + r.error.message);
+      loadedTargetRef.current = "";
+      setEditPoints([]);
     } else if (isEditCounty && targetCountyId) {
+      if (!confirm("清除该县边界？")) return;
       const r = await supabase.from("counties").update({ points: null }).eq("id", targetCountyId);
       if (r.error) return alert("清除县界失败：" + r.error.message);
+      loadedTargetRef.current = "";
+      setEditPoints([]);
     } else return;
-    loadedTargetRef.current = "";
-    setEditPoints([]);
     await loadAll();
     await onReload();
   }
@@ -361,7 +426,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
     return list.filter(c => selectedViewCountyIds.includes(c.id));
   }, [counties, selectedViewCountyIds]);
 
-  const hasTargetCountryTerritory = isEditCountry && targetCountryId && territories.some(t => t.country_id === targetCountryId);
+  const hasTargetCountryTerritory = isEditCountry && targetCountryId && countryTerritories.length > 0;
   const targetPref = prefectures.find(p => p.id === targetPrefId);
   const targetCounty = counties.find(c => c.id === targetCountyId);
   const hasTargetPref = isEditPref && targetPref && targetPref.points && targetPref.points.length >= 3;
@@ -370,16 +435,17 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
   const selectedCountry = countries.find(c => c.id === targetCountryId);
   const highlightedCountry = selectedCountryId ? countries.find(c => c.id === selectedCountryId) : null;
 
-  const editingCountryId = isEditCountry ? targetCountryId : "";
+  const editingTerritoryId = isEditCountry ? selectedTerritoryId : null;
   const editingPrefId = isEditPref ? targetPrefId : "";
   const editingCountyId = isEditCounty ? targetCountyId : "";
+  const isNewTerritory = isEditCountry && !!targetCountryId && !selectedTerritoryId;
 
   return (
     <div>
       <div className="panel maptools" style={{ marginBottom: 12 }}>
         <div className="panelhead">
           <h2>世界地图工作台</h2>
-          <span className="hint">拖动地图 → 放置点/拖动顶点 → 闭合并保存 · 自动面积</span>
+          <span className="hint">支持多块区域独立编辑/删除 · 拖动顶点微调 · 点击顶点删除</span>
         </div>
 
         {isAdmin && (
@@ -524,9 +590,35 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
                 <input type="color" value={color} onChange={e => setColor(e.target.value)} title="边界颜色"
                   style={{ width: 38, height: 34, padding: 0, border: "1px solid var(--line)", borderRadius: 6, background: "#0b1524" }} />
                 <button type="button" className="danger" onClick={clearTarget} disabled={!(hasTargetCountryTerritory || hasTargetPref || hasTargetCounty)}>
-                  <Trash2 size={14} /> 删除已保存边界
+                  <Trash2 size={14} /> {isEditCountry ? "删除全部区域" : "删除已保存边界"}
                 </button>
               </>
+            )}
+          </div>
+        )}
+
+        {isEditCountry && targetCountryId && (
+          <div className="toolbar" style={{ marginBottom: 8, flexWrap: "wrap" }}>
+            <span className="hint">已保存区域：</span>
+            {countryTerritories.map((t, idx) => (
+              <button
+                key={t.id}
+                type="button"
+                className={selectedTerritoryId === t.id ? "gold" : "secondary"}
+                style={{ padding: "4px 8px", fontSize: 11 }}
+                onClick={() => selectTerritory(t)}
+              >
+                区域{idx + 1}（{t.points?.length || 0}点）
+              </button>
+            ))}
+            {countryTerritories.length === 0 && <span className="hint">暂无已保存区域</span>}
+            <button type="button" className={isNewTerritory ? "gold" : "secondary"} style={{ padding: "4px 8px", fontSize: 11 }} onClick={startNewTerritory}>
+              <Plus size={12} /> 新建区域
+            </button>
+            {selectedTerritoryId && (
+              <button type="button" className="danger" style={{ padding: "4px 8px", fontSize: 11 }} onClick={deleteSelectedTerritory}>
+                删除当前区域
+              </button>
             )}
           </div>
         )}
@@ -540,10 +632,10 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
               <Undo2 size={14} /> 撤销上一点
             </button>
             <button type="button" className="secondary" onClick={() => setEditPoints([])} disabled={!editPoints.length}>
-              <Trash2 size={14} /> 清空
+              <Trash2 size={14} /> 清空未保存点
             </button>
             <button type="button" className="gold" onClick={saveShape} disabled={editPoints.length < 3}>
-              <Save size={14} /> 闭合并保存
+              <Save size={14} /> {isNewTerritory ? "保存新区域" : "保存当前区域"}
             </button>
             {editPoints.length >= 3 && <span className="hint">预计面积 {draftArea.toLocaleString("zh-CN", { maximumFractionDigits: 2 })} km²</span>}
             {lastPointInfo && <span className="hint">最近坐标：{lastPointInfo}</span>}
@@ -581,7 +673,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           {mapImage && <image href={mapImage} x="0" y="0" width="1000" height="600" preserveAspectRatio="xMidYMid meet" />}
 
           {layerCountry && visibleTerritories.map(t => {
-            if (editingCountryId && t.country_id === editingCountryId) return null;
+            if (editingTerritoryId && t.id === editingTerritoryId) return null;
             const c = countryColor(t.country_id, t.color);
             const isSel = selectedCountryId === t.country_id;
             const dim = selectedCountryId && !isSel;
@@ -604,7 +696,7 @@ export default function MapEditor({ countries, isAdmin, onReload }: { countries:
           })}
 
           {layerCountry && visibleTerritories.map(t => {
-            if (editingCountryId && t.country_id === editingCountryId) return null;
+            if (editingTerritoryId && t.id === editingTerritoryId) return null;
             const pos = labelPos(t.points);
             if (!pos) return null;
             const country = countries.find(c => c.id === t.country_id);
